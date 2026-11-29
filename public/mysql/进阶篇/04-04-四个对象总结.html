@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>4.4 四个对象总结 · MySQL 笔记</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/view.css">
+<link rel="stylesheet" href="../assets/programming.css">
+<script src="../assets/view.js" defer></script>
+</head>
+<body class="view-page prog-page">
+<div class="layout">
+
+  <nav class="sidebar">
+    <p class="side-title">本页目录</p>
+    <ul class="nav-tree">
+      <li><a class="leaf" href="#what">1. 四个对象，一句话一个</a></li>
+      <li><a class="leaf" href="#table">2. 硬指标对照</a></li>
+      <li><a class="leaf" href="#pick">3. 四问选型</a></li>
+      <li><a class="leaf" href="#common">4. 它们是一类东西</a></li>
+      <li><a class="leaf" href="#src">课程原图</a></li>
+      <li><a class="leaf" href="#quiz">自测三问</a></li>
+    </ul>
+
+    <p class="side-title" style="margin-top:22px">当前位置</p>
+    <ul class="nav-tree">
+      <li><a href="../index.html" class="root">↑ 总目录</a>
+        <ul>
+          <li><a class="group" href="04-01-视图.html">04 视图 / 存储过程 / 触发器</a>
+            <ul>
+              <li><a class="leaf" href="04-01-视图.html">4.1 视图</a></li>
+              <li><a class="leaf" href="04-02-存储过程.html">4.2 存储过程</a></li>
+              <li><a class="leaf" href="04-03-触发器.html">4.3 触发器</a></li>
+              <li><span class="current">4.4 四个对象总结</span></li>
+            </ul>
+          </li>
+          <li><a class="leaf" href="07-MySQL管理.html">07 MySQL 管理</a></li>
+        </ul>
+      </li>
+    </ul>
+  </nav>
+
+  <main class="main">
+
+    <div class="crumb"><a href="../index.html">总目录</a> / 进阶篇 / 4.4</div>
+    <h1><span class="chapter-no">4.4</span>四个对象总结</h1>
+    <p class="lede">视图、存储过程、存储函数、触发器——课程最后用一张 PPT 收尾，把四个东西各写了两三行。这张图信息密度太低，展开成一页才用得上：<b>每个对象是什么、存在哪、谁让它跑起来</b>，最后给一张「我有这个需求该选谁」的判断表。</p>
+
+    <div class="meta">
+      <span>进阶篇 · 4.4</span>
+      <span>更新：2026-11-28</span>
+      <span>环境：MySQL 8.0</span>
+    </div>
+
+    <section class="quick">
+      <p class="quick-head">一屏速记<span>四条对应四个对象，别记混</span></p>
+      <ol>
+        <li><b>视图 = 给查询起个名字</b>。存定义不存数据，你 <code>SELECT</code> 它才跑。解决「口径统一 + 权限边界」。</li>
+        <li><b>存储过程 = 给一串语句起个名字</b>。你 <code>CALL</code> 它才跑，能带参数进出。解决「多次往返 + 逻辑集中」。</li>
+        <li><b>存储函数 = 有返回值的存储过程</b>。参数只能 IN，能像内置函数一样写在 <code>SELECT</code> 里。</li>
+        <li><b>触发器 = 挂在表上的回调</b>。没人调它，DML 一发生就自动跑。解决「谁改都得留痕」。</li>
+      </ol>
+    </section>
+
+    <h2 id="what">1. 四个对象，一句话一个</h2>
+
+    <div class="four">
+      <article class="o1">
+        <h3>视图 <small>VIEW</small></h3>
+        <p class="one"><b>虚拟存在的表</b>，不保存查询结果，只保存那句查询的 SQL 逻辑。</p>
+        <ul>
+          <li>场景：简单（少写重复的联查）、安全（只放该看的列）、数据独立（基表改了视图不用动）</li>
+          <li>限制：行不一一对应就不能改数据；不物化、<b>不提速</b></li>
+          <li>定义在哪：<code>information_schema.VIEWS</code></li>
+        </ul>
+      </article>
+
+      <article class="o2">
+        <h3>存储过程 <small>PROCEDURE</small></h3>
+        <p class="one">事先定义并<b>存储在数据库中的一段 SQL 语句的集合</b>，<code>CALL</code> 一次跑完。</p>
+        <ul>
+          <li>场景：减少网络交互、提高性能、封装复用；能收参数也能返回数据</li>
+          <li>能力：变量、<code>IF</code>、<code>CASE</code>、参数（<code>IN</code>/<code>OUT</code>/<code>INOUT</code>）、<code>WHILE</code>、<code>REPEAT</code>、<code>LOOP</code>、游标、<code>handler</code></li>
+          <li>定义在哪：<code>information_schema.ROUTINES</code>（<code>ROUTINE_TYPE='PROCEDURE'</code>）</li>
+        </ul>
+      </article>
+
+      <article class="o3">
+        <h3>存储函数 <small>FUNCTION</small></h3>
+        <p class="one"><b>有返回值的存储过程</b>，参数类型只能是 <code>IN</code>。</p>
+        <ul>
+          <li>场景：需要在 SQL 表达式里算一个值，比如 <code>SELECT fun1(score)</code></li>
+          <li>限制：不能返回结果集、不能动态 SQL、不能递归；开 binlog 还要声明确定性</li>
+          <li>结论：<b>能写过程就别写函数</b>，课程原话，理由是限制更多</li>
+        </ul>
+      </article>
+
+      <article class="o4">
+        <h3>触发器 <small>TRIGGER</small></h3>
+        <p class="one">与<b>表</b>有关，在 <code>INSERT</code> / <code>UPDATE</code> / <code>DELETE</code> 之前或之后自动执行的一段 SQL。</p>
+        <ul>
+          <li>场景：保证数据完整性、<b>日志记录</b>、数据校验</li>
+          <li>限制：只支持行级；不能改触发它的表、不能起事务、不能返回结果集</li>
+          <li>定义在哪：<code>information_schema.TRIGGERS</code> 或 <code>SHOW TRIGGERS</code></li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="note tip"><b>一句话分清前三个</b>
+    <p>它们都是「给一段 SQL 起名字」，差别在<b>名字用在哪</b>：视图用在 <code>FROM</code> 后面（当表用）、过程用在 <code>CALL</code> 后面（当动作）、函数用在<b>表达式里</b>（当值用）。触发器连名字都不用起——没有地方调它。</p>
+    </div>
+
+    <h2 id="table">2. 硬指标对照</h2>
+    <p>课程那张图给了「是什么、解决什么」，没给「谁让它跑、存哪儿、返回什么」。补上这三列，很多混淆自动消失：</p>
+
+    <table class="t-auto">
+      <thead><tr><th style="width:15%">对象</th><th style="width:21%">存在哪</th><th style="width:20%">谁让它跑</th><th style="width:18%">返回什么</th><th>最硬的限制</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>视图</b></td>
+          <td>数据字典，<code>I_S.VIEWS</code></td>
+          <td>你 <code>SELECT</code> 它</td>
+          <td>一个结果集</td>
+          <td>行不一一对应就<b>不能改</b>数据；不缓存结果</td>
+        </tr>
+        <tr>
+          <td><b>存储过程</b></td>
+          <td>数据字典，<code>I_S.ROUTINES</code></td>
+          <td>你 <code>CALL</code> 它</td>
+          <td>结果集，或 <code>OUT</code> 参数</td>
+          <td>没人调就不跑；一个过程<b>只能有一个返回值</b>（靠 OUT）</td>
+        </tr>
+        <tr>
+          <td><b>存储函数</b></td>
+          <td>同上，<code>ROUTINE_TYPE='FUNCTION'</code></td>
+          <td>你在表达式里引用</td>
+          <td>一个值，<b>必须有</b></td>
+          <td>不能返回结果集、不能动态 SQL、不能递归</td>
+        </tr>
+        <tr>
+          <td><b>触发器</b></td>
+          <td>数据字典，<code>I_S.TRIGGERS</code></td>
+          <td><b>DML 自动触发</b>，不用 CALL</td>
+          <td>不返回任何东西</td>
+          <td>只能行级；不能改触发它的表（<code>1442</code>）</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p class="check">读这张表的顺序：先看「谁让它跑」——<b>三个要人叫，一个自己跑</b>。再看「返回什么」——<b>返回一个值的是函数，返回一堆的是视图或过程</b>。这两列一定，四个就分开了。</p>
+
+    <h2 id="pick">3. 四问选型</h2>
+    <p>反过来问更快：手上这个需求，该落在哪个对象上。</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+      <svg viewBox="0 0 680 270" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+        <rect x="6" y="6" width="668" height="258" rx="12" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="24" y="32" font-size="12.4" font-weight="600" fill="#4e5564">四个问题，四个答案：需求落在哪个对象上</text>
+
+        <rect x="24" y="56" width="326" height="40" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="38" y="80" font-size="10.2" fill="#1f2329">只想把一句复杂查询固定下来，随取随用？</text>
+        <path d="M356 76 H466" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M462 72.5 L469 76 L462 79.5 Z" fill="#9aa6b1"/>
+        <rect x="474" y="56" width="182" height="40" rx="7" fill="#e6f3f6" stroke="#00758f" stroke-width="1.3"/>
+        <text x="565" y="80" font-size="11.4" font-weight="700" text-anchor="middle" fill="#00566b">视图 VIEW</text>
+
+        <rect x="24" y="108" width="326" height="40" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="38" y="132" font-size="10.2" fill="#1f2329">要一次调用跑多条语句、还要传参进出？</text>
+        <path d="M356 128 H466" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M462 124.5 L469 128 L462 131.5 Z" fill="#9aa6b1"/>
+        <rect x="474" y="108" width="182" height="40" rx="7" fill="#ecf6ef" stroke="#277448" stroke-width="1.3"/>
+        <text x="565" y="132" font-size="11.4" font-weight="700" text-anchor="middle" fill="#216a43">存储过程 PROCEDURE</text>
+
+        <rect x="24" y="160" width="326" height="40" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="38" y="184" font-size="10.2" fill="#1f2329">要像内置函数那样写在 SELECT 里算一个值？</text>
+        <path d="M356 180 H466" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M462 176.5 L469 180 L462 183.5 Z" fill="#9aa6b1"/>
+        <rect x="474" y="160" width="182" height="40" rx="7" fill="#fdf6e8" stroke="#c8871f" stroke-width="1.3"/>
+        <text x="565" y="184" font-size="11.4" font-weight="700" text-anchor="middle" fill="#8a6535">存储函数 FUNCTION</text>
+
+        <rect x="24" y="212" width="326" height="40" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="38" y="236" font-size="10.2" fill="#1f2329">要「谁改这张表都自动留痕」，还绕不过去？</text>
+        <path d="M356 232 H466" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M462 228.5 L469 232 L462 235.5 Z" fill="#9aa6b1"/>
+        <rect x="474" y="212" width="182" height="40" rx="7" fill="#fdf1ef" stroke="#9a3b32" stroke-width="1.3"/>
+        <text x="565" y="236" font-size="11.4" font-weight="700" text-anchor="middle" fill="#9a3b32">触发器 TRIGGER</text>
+      </svg>
+      </div>
+      <figcaption><b>图 1</b>四个问题问的是四种不同的「调用方式」，不是四种不同的「功能」。功能都能用应用层代码实现，选它们图的是<b>位置</b>——放在数据库里，就绕不过去。<span class="fig-hint">窄屏可左右滑动</span></figcaption>
+    </figure>
+
+    <div class="note warn"><b>选错的代价</b>
+    <p><b>该用过程却写成触发器</b>：一段业务逻辑藏在 INSERT 后面，改数据时触发，不看代码根本不知道它在跑。<br><b>该用视图却复制 SQL</b>：同一个口径散在十几处，改一次漏三处。<br><b>该用应用层却塞进数据库</b>：调试没有断点、改一版要连库操作，出问题还得 DBA 配合。</p>
+    </div>
+
+    <h2 id="common">4. 它们是一类东西</h2>
+    <p>四个名字看着散，其实是同一类机制：<b>把一段逻辑存进数据库，起个名字，由权限控制谁能用</b>。所以下面四条对四个都成立——记住这套，比记四个语法省事。</p>
+
+    <ul>
+      <li><b>都存在数据字典里，重启不丢。</b>这一点和用户变量 <code>@x</code> 正好相反：那个断了连接就没了。</li>
+      <li><b>都能单独授权。</b>视图给 <code>SELECT</code>（还要 <code>SHOW VIEW</code> 才看得到定义），过程和函数给 <code>EXECUTE</code>。所以它们能当权限边界：给视图不给基表、给过程不给表。</li>
+      <li><b>都有 <code>DEFINER</code>。</b>默认以<b>创建者</b>的身份执行（<code>SQL SECURITY DEFINER</code>），不是以调用者的身份。这是迁移时最常见的坑：换个环境，<code>DEFINER='old'@'%'</code> 不存在，一调就 <code>1449</code>。</li>
+      <li><b>都能查、都能看到定义。</b><code>SHOW CREATE VIEW / PROCEDURE / FUNCTION / TRIGGER</code>，或者统一查三张 <code>information_schema</code> 表：<code>VIEWS</code>、<code>ROUTINES</code>、<code>TRIGGERS</code>。</li>
+    </ul>
+
+    <p class="check">最后一条最实用：接手一个陌生库，先跑这三张表，就能知道<b>业务逻辑藏了多少在数据库里</b>。数量多、<code>DEFINER</code> 还是离职同事的账号，那这个库大概率不好动。</p>
+
+    <h2 id="src">课程原图</h2>
+    <p>下面是课程这章的收尾 PPT，本页就是把它的四条展开。留着当出处，也方便对照有没有漏。</p>
+
+    <figure class="fig">
+      <img class="shot" src="../assets/programming/04-objects-summary.png" alt="课程总结：视图、存储过程、存储函数、触发器四个对象的要点" loading="lazy">
+      <figcaption><b>图 2</b>课程原图：视图管<b>怎么看</b>，存储过程管<b>怎么做</b>，函数管<b>算什么</b>，触发器管<b>什么时候自动做</b>。</figcaption>
+    </figure>
+
+    <section class="quiz" id="quiz">
+      <p class="quiz-head">自测三问<span>先自己答，再展开对照</span></p>
+      <details><summary><span class="qno">Q1</span><span class="ask">视图和存储过程都能返回结果集，凭什么选这个不选那个？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p>看<b>用在哪</b>：视图写在 <code>FROM</code> 后面，能被 <code>JOIN</code>、能被 <code>WHERE</code> 二次过滤、能被别的视图引用——它是「表」。过程写在 <code>CALL</code> 后面，结果集是过程中的 <code>SELECT</code> 顺带吐出来的，外层<b>没法再拿它做条件</b>。<br>要「把它当表用」选视图，要「按参数跑一段逻辑」选过程。</p></div></details>
+      <details><summary><span class="qno">Q2</span><span class="ask">什么时候必须用存储函数，而不能用存储过程？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p>只有一种情况：<b>要把它写进 SQL 表达式里</b>，比如 <code>SELECT name, fun1(score) FROM t</code>、或在 <code>WHERE</code> 里当条件。过程没法出现在表达式的位置上。<br>反过来说，只要不需要「当值用」，就该写过程——函数限制更多（不能返回结果集、不能动态 SQL、不能递归）。</p></div></details>
+      <details><summary><span class="qno">Q3</span><span class="ask">四个对象里，哪个是「被动」的？被动带来什么后果？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p><b>触发器</b>。另外三个都要人显式调用，触发器是 DML 一到就自动跑。<br>后果有两面：好处是<b>谁也绕不过去</b>（导数、修数据、别的存储过程都算）；坏处是<b>没人知道它在</b>——改数据时突然多了一条日志、多了一次跨表写入，甚至一条 <code>UPDATE</code> 因为触发器报错整条回滚。<b>可预期性换来了强制性。</b></p></div></details>
+    </section>
+
+    <h2 id="sources">资料</h2>
+    <p class="refs">官方文档：<a href="https://dev.mysql.com/doc/refman/8.0/en/views.html">Views</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/stored-objects.html">Stored Objects</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/triggers.html">Triggers</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/information-schema.html">INFORMATION_SCHEMA</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/stored-objects-security.html">Security of Stored Objects</a></p>
+    <p class="source">核对日期 2026-11-28。四个对象的定义与用途取自课程本章收尾 PPT（见「课程原图」）；「存在哪 / 谁让它跑 / 返回什么 / 最硬的限制」四列、<code>DEFINER</code> 与 <code>1449</code>、三张 <code>information_schema</code> 表的对应关系来自 MySQL 8.0 官方文档。<b>命令没有在真实实例上执行过。</b></p>
+
+    <div class="footer"><a href="../index.html">← 总目录</a> · 4.4 四个对象总结 · 上一篇：<a href="04-03-触发器.html">4.3 触发器</a></div>
+  </main>
+</div>
+</body>
+</html>

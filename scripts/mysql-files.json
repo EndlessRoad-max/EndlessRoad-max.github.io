@@ -1,4 +1,6 @@
 [
+  "assets/programming.css",
+  "assets/programming/04-objects-summary.png",
   "assets/readwrite.css",
   "assets/readwrite/01-overview.png",
   "assets/readwrite/02-xml-map.png",
@@ -37,6 +39,9 @@
   "运维篇/03-分库分表.html",
   "运维篇/04-读写分离.html",
   "进阶篇/04-01-视图.html",
+  "进阶篇/04-02-存储过程.html",
+  "进阶篇/04-03-触发器.html",
+  "进阶篇/04-04-四个对象总结.html",
   "进阶篇/07-01-系统数据库.html",
   "进阶篇/07-02-mysql.html",
   "进阶篇/07-03-mysqladmin.html",

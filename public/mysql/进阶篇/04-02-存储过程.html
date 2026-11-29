@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>4.2 存储过程 · MySQL 笔记</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/view.css">
+<link rel="stylesheet" href="../assets/programming.css">
+<script src="../assets/view.js" defer></script>
+</head>
+<body class="view-page prog-page">
+<div class="layout">
+
+  <nav class="sidebar">
+    <p class="side-title">本页目录</p>
+    <ul class="nav-tree">
+      <li><a class="leaf" href="#what">1. 它是什么、省在哪</a></li>
+      <li><a class="leaf" href="#skeleton">2. 最小骨架</a></li>
+      <li><a class="leaf" href="#vars">3. 三种变量</a></li>
+      <li><a class="leaf" href="#if">4. IF 与 CASE</a></li>
+      <li><a class="leaf" href="#loop">5. 三种循环</a></li>
+      <li><a class="leaf" href="#param">6. 参数 IN / OUT / INOUT</a></li>
+      <li><a class="leaf" href="#cursor">7. 游标与 handler</a></li>
+      <li><a class="leaf" href="#func">8. 存储函数</a></li>
+      <li><a class="leaf" href="#pitfalls">9. 六个坑</a></li>
+      <li><a class="leaf" href="#quiz">自测三问</a></li>
+    </ul>
+
+    <p class="side-title" style="margin-top:22px">当前位置</p>
+    <ul class="nav-tree">
+      <li><a href="../index.html" class="root">↑ 总目录</a>
+        <ul>
+          <li><a class="group" href="04-01-视图.html">04 视图 / 存储过程 / 触发器</a>
+            <ul>
+              <li><a class="leaf" href="04-01-视图.html">4.1 视图</a></li>
+              <li><span class="current">4.2 存储过程</span></li>
+              <li><a class="leaf" href="04-03-触发器.html">4.3 触发器</a></li>
+              <li><a class="leaf" href="04-04-四个对象总结.html">4.4 四个对象总结</a></li>
+            </ul>
+          </li>
+          <li><a class="leaf" href="07-MySQL管理.html">07 MySQL 管理</a></li>
+        </ul>
+      </li>
+    </ul>
+  </nav>
+
+  <main class="main">
+
+    <div class="crumb"><a href="../index.html">总目录</a> / 进阶篇 / 4.2</div>
+    <h1><span class="chapter-no">4.2</span>存储过程</h1>
+    <p class="lede">存储过程就是<b>把一段 SQL 存进数据库，起个名字，用 <code>CALL</code> 跑</b>。它像 Java、C 那样有变量、分支、循环，只是语法换了一套。这一页按「骨架 → 变量 → 分支 → 循环 → 参数 → 游标 → 函数」走，课程的 14 个例子都重写成能一次跑通的样子，每段后面跟着「跑完该看到什么」。</p>
+
+    <div class="meta">
+      <span>进阶篇 · 4.2</span>
+      <span>更新：2026-11-28</span>
+      <span>环境：MySQL 8.0</span>
+    </div>
+
+    <section class="quick">
+      <p class="quick-head">一屏速记<span>合上笔记，这 6 条要能自己说出来</span></p>
+      <ol>
+        <li>过程 = 服务端一段被<b>编译并保存</b>的 SQL 集合。<b>省的是网络往返</b>，不是单条 SQL 的执行速度——里面的 SQL 该慢还是慢。</li>
+        <li>命令行里建过程必须先 <code>DELIMITER $$</code>，否则第一个分号就把语句截断了；Navicat / DataGrip 这类图形界面不用。</li>
+        <li>三种变量：<code>@@系统变量</code>、<code>@用户变量</code>（跟着连接走）、<code>DECLARE</code> 局部变量（<b>必须在 BEGIN 块最前面</b>，块结束就消失）。</li>
+        <li>参数三个方向：<code>IN</code>（默认，传进去）、<code>OUT</code>（传出来）、<code>INOUT</code>（<b>同一个变量既进又出</b>）。调用 OUT 时必须给变量，不能给常量。</li>
+        <li>游标四步 <code>DECLARE → OPEN → FETCH → CLOSE</code>；<b>不配 NOT FOUND 的 handler，取完最后一行后循环不会停</b>。</li>
+        <li>函数有返回值、参数只能是 IN，限制比过程多。能写过程就别写函数——课程原话。</li>
+      </ol>
+    </section>
+
+    <h2 id="what">1. 它是什么、省在哪</h2>
+    <p>存储过程（Stored Procedure）是<b>事先编译并存储在数据库中的一段 SQL 语句的集合</b>。调用时用 <code>CALL 名字(参数)</code>，服务端把这段跑完再回来。思想上很简单：<b>SQL 语言层面的代码封装与重用</b>。</p>
+
+    <p>它到底省了什么，看两张图的差别就清楚：</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+      <svg viewBox="0 0 680 252" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+        <rect x="6" y="6" width="668" height="240" rx="12" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="24" y="32" font-size="13" font-weight="600" fill="#4e5564">省下的是一次次来回，不是单条 SQL 的速度</text>
+
+        <text x="24" y="60" font-size="10.6" fill="#8a9099">① 过程外：几条 SQL 就是几次往返</text>
+        <rect x="24" y="72" width="104" height="50" rx="8" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="76" y="94" font-size="11.2" font-weight="700" text-anchor="middle" fill="#1f2329">客户端</text>
+        <text x="76" y="110" font-size="9.4" text-anchor="middle" fill="#8a9099">应用 / 命令行</text>
+
+        <rect x="366" y="72" width="120" height="50" rx="8" fill="#f4f8f5" stroke="#d8e6dc"/>
+        <text x="426" y="94" font-size="11.2" font-weight="700" text-anchor="middle" fill="#277448">MySQL</text>
+        <text x="426" y="110" font-size="9.4" text-anchor="middle" fill="#8a9099">解析 / 执行</text>
+
+        <path d="M132 78 H358" stroke="#9aa6b1" stroke-width="1.2"/>
+        <path d="M354 75 L361 78 L354 81 Z" fill="#9aa6b1"/>
+        <path d="M132 88 H358" stroke="#9aa6b1" stroke-width="1.2"/>
+        <path d="M354 85 L361 88 L354 91 Z" fill="#9aa6b1"/>
+        <path d="M132 98 H358" stroke="#9aa6b1" stroke-width="1.2"/>
+        <path d="M354 95 L361 98 L354 101 Z" fill="#9aa6b1"/>
+        <path d="M132 108 H358" stroke="#9aa6b1" stroke-width="1.2"/>
+        <path d="M354 105 L361 108 L354 111 Z" fill="#9aa6b1"/>
+        <path d="M132 118 H358" stroke="#9aa6b1" stroke-width="1.2"/>
+        <path d="M354 115 L361 118 L354 121 Z" fill="#9aa6b1"/>
+        <text x="244" y="136" font-size="9.8" fill="#8a9099">5 条 → 5 次「发、等、回」，延迟一次一次叠加</text>
+
+        <text x="24" y="164" font-size="10.6" fill="#8a9099">② 用过程：1 次 CALL，服务端把 N 条跑完</text>
+        <rect x="24" y="176" width="104" height="50" rx="8" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="76" y="198" font-size="11.2" font-weight="700" text-anchor="middle" fill="#1f2329">客户端</text>
+        <text x="76" y="214" font-size="9.4" text-anchor="middle" fill="#8a9099">只发出一句</text>
+
+        <rect x="366" y="176" width="196" height="50" rx="8" fill="#e6f3f6" stroke="#00758f" stroke-width="1.3"/>
+        <text x="464" y="196" font-size="10.8" font-weight="700" text-anchor="middle" fill="#00566b">存储过程 p_xxx</text>
+        <text x="464" y="212" font-size="9.4" text-anchor="middle" fill="#00566b">N 条 SQL 在这里连跑</text>
+
+        <path d="M132 201 H358" stroke="#00758f" stroke-width="1.9"/>
+        <path d="M352 197 L362 201 L352 205 Z" fill="#00758f"/>
+        <text x="244" y="194" font-size="9.8" text-anchor="middle" fill="#00566b">CALL p_xxx()</text>
+        <text x="244" y="218" font-size="9.8" text-anchor="middle" fill="#00566b">1 次往返</text>
+      </svg>
+      </div>
+      <figcaption><b>图 1</b>同一个业务、同样的 SQL 条数，差别只在「谁来发」。客户端和数据库不在同一台机器时，一次往返的代价是毫秒级；循环里做几千次，差距就出来了。<span class="fig-hint">窄屏可左右滑动</span></figcaption>
+    </figure>
+
+    <p>课程把好处归成三条，都能对上图里的一处：</p>
+    <ul>
+      <li><b>封装、复用</b>——写一次，多个应用、多个语言都能 <code>CALL</code>。改口径只改一处。</li>
+      <li><b>能收参数、也能返回数据</b>——<code>IN</code> 进去、<code>OUT</code> 出来，等于给数据库加了个「函数接口」。</li>
+      <li><b>减少网络交互</b>——就是图 1 那件事。注意它<b>不提升单条 SQL 的效率</b>，SQL 写得烂，包进过程一样烂。</li>
+    </ul>
+
+    <div class="note warn"><b>代价也要一起看</b>
+    <p>业务逻辑搬进数据库以后：版本管理变难（<code>SHOW CREATE PROCEDURE</code> 只给定义，没有 diff、没有注释）、调试基本靠 <code>SELECT</code> 打印中间变量（MySQL <b>没有存储过程调试器</b>）、换库（Oracle / PostgreSQL）要重写一遍。所以它适合「口径稳定、调用频繁、逻辑不常变」的计算，不适合把整个业务塞进去。</p>
+    </div>
+
+    <h2 id="skeleton">2. 最小骨架：五个动作</h2>
+    <p>建、调、查、删，一个都不能少。下面这段可以直接整段粘进命令行：</p>
+
+    <pre data-copy><code>-- ① 命令行里，第一句必须先换定界符
+DELIMITER $$
+
+-- ② 建
+CREATE PROCEDURE p1()
+BEGIN
+  SELECT COUNT(*) FROM student;
+END$$
+
+-- ③ 把定界符换回来
+DELIMITER ;
+
+-- ④ 调
+CALL p1();
+
+-- ⑤ 查：库里有哪些过程/函数（ROUTINE_TYPE 区分 PROCEDURE 与 FUNCTION）
+SELECT ROUTINE_NAME, ROUTINE_TYPE, CREATED, LAST_ALTERED
+FROM information_schema.ROUTINES
+WHERE ROUTINE_SCHEMA = 'itcast';
+
+SHOW CREATE PROCEDURE p1;      -- 单个过程的完整定义
+SHOW PROCEDURE STATUS WHERE Db = 'itcast';   -- 状态、创建时间、注释
+
+-- ⑥ 删
+DROP PROCEDURE IF EXISTS p1;</code></pre>
+    <p class="check">跑通的样子：<code>CALL p1()</code> 返回一行 <code>COUNT(*)</code>；<code>information_schema.ROUTINES</code> 里能看到 <code>p1 / PROCEDURE</code>。<b>如果 ② 那步报 <code>1064</code> 语法错，九成是没写 <code>DELIMITER</code></b>——客户端看到第一个 <code>;</code> 就以为语句结束了，把 <code>END</code> 当成新语句的开头。</p>
+
+    <div class="note tip"><b><code>DELIMITER</code> 不是 SQL 语句</b>
+    <p>它是 <b>mysql 命令行客户端</b>的指令，发给服务器的语句里没有它。Navicat、DataGrip、DBeaver 这些图形工具会自己判断语句边界，所以课件截图里看不到这两行——你照抄到命令行就会踩坑。看到别人代码里孤零零一句 <code>END</code>，多半就是漏了这个。</p>
+    </div>
+
+    <h2 id="vars">3. 三种变量</h2>
+    <p>课程把它们分开讲，其实区别只有三处：<b>谁定义的、写的时候带什么前缀、活多久</b>。</p>
+
+    <div class="vars">
+      <div>
+        <h4>系统变量 <span class="k sys">服务器给</span></h4>
+        <dl>
+          <dt>前缀</dt>
+          <dd><code>@@global.x</code> / <code>@@session.x</code></dd>
+          <dt>作用域</dt>
+          <dd>GLOBAL 影响整台服务器；SESSION 只影响当前连接（不写默认 SESSION）</dd>
+          <dt>活多久</dt>
+          <dd>GLOBAL 用 <code>SET GLOBAL</code> 改只在本次运行有效，<b>重启就回默认值</b>；要永久生效得写 <code>/etc/my.cnf</code></dd>
+          <dt>典型</dt>
+          <dd><code>autocommit</code>、<code>max_connections</code>、<code>sql_mode</code></dd>
+        </dl>
+      </div>
+      <div>
+        <h4>用户变量 <span class="k usr">自己起名</span></h4>
+        <dl>
+          <dt>写法</dt>
+          <dd><code>@myname</code>，<b>不用声明</b>，直接赋值就能用</dd>
+          <dt>作用域</dt>
+          <dd><b>当前连接</b>。换个窗口、断了线就没了</dd>
+          <dt>没赋值时</dt>
+          <dd>值是 <code>NULL</code>，不报错</dd>
+          <dt>典型</dt>
+          <dd>接 <code>OUT</code> 参数、循环计数、临时存个查询结果</dd>
+        </dl>
+      </div>
+      <div>
+        <h4>局部变量 <span class="k loc">BEGIN 块内</span></h4>
+        <dl>
+          <dt>写法</dt>
+          <dd><code>DECLARE 名 类型 [DEFAULT 值];</code></dd>
+          <dt>位置</dt>
+          <dd><b>必须在 BEGIN 块的最前面</b>，夹在中间写就是 <code>1064</code></dd>
+          <dt>活多久</dt>
+          <dd>块结束即消失；两个过程里同名的局部变量互不相干</dd>
+          <dt>典型</dt>
+          <dd>游标取值、累加、拼结果</dd>
+        </dl>
+      </div>
+    </div>
+
+    <pre data-copy><code>-- 系统变量
+SHOW SESSION VARIABLES LIKE 'autocommit';     -- 模糊查
+SELECT @@global.autocommit, @@session.autocommit;
+SET SESSION autocommit = 1;                   -- 只改本连接
+SET GLOBAL max_connections = 300;             -- 改全局，重启失效
+
+-- 用户变量：三个赋值写法都行
+SET @myname = 'itcast';
+SET @myage := 10;
+SELECT @mycolor := 'red';
+SELECT COUNT(*) INTO @mycount FROM tb_user;
+SELECT @myname, @myage, @mycolor, @mycount;
+SELECT @never_set;                            -- NULL，不报错
+
+-- 局部变量：DECLARE 写在块首
+DELIMITER $$
+CREATE PROCEDURE p2()
+BEGIN
+  DECLARE stu_count INT DEFAULT 0;
+  SELECT COUNT(*) INTO stu_count FROM student;
+  SELECT stu_count;
+END$$
+DELIMITER ;</code></pre>
+    <p class="check">看清两个坑：<code>SELECT @x = 1</code> 是<b>比较</b>（返回 0/1），要赋值必须写 <code>SET @x = 1</code> 或 <code>@x := 1</code>；<code>SELECT ... INTO</code> 要求<b>恰好一行</b>——0 行只给 <code>1329 No data</code> 的警告、变量保持原值，多行直接 <code>1172 Result consisted of more than one row</code>。</p>
+
+    <div class="note plain"><b>取个不撞名的变量名</b>
+    <p>局部变量、参数跟列名同名时，SQL 里<b>优先当列名解释</b>。写 <code>DECLARE name VARCHAR(20); ... WHERE name = name</code> 这种，条件永远成立，结果莫名其妙。习惯：局部变量加前缀（<code>v_name</code>、<code>u_name</code>）。</p>
+    </div>
+
+    <h2 id="if">4. IF 与 CASE</h2>
+    <p>两条分支用 <code>IF</code>，多值枚举用 <code>CASE</code>。注意 MySQL 的 <code>ELSEIF</code> 是一个词，写成 <code>ELSE IF</code> 会被当成嵌套的 <code>IF</code>，少一个 <code>END IF</code> 就报错。</p>
+
+    <div class="duo">
+      <div>
+        <p>IF：条件判断，可以没有 ELSE</p>
+        <pre data-copy><code>IF 条件1 THEN
+    ...
+ELSEIF 条件2 THEN    -- 可选，可以写多个
+    ...
+ELSE                 -- 可选
+    ...
+END IF;</code></pre>
+      </div>
+      <div>
+        <p>CASE：两种写法，别混</p>
+        <pre data-copy><code>-- 写法一：拿一个值去比
+CASE 值
+  WHEN 1 THEN ...
+  WHEN 2 THEN ...
+  ELSE ...
+END CASE;
+
+-- 写法二：每个 WHEN 各写条件
+CASE
+  WHEN 条件1 THEN ...
+  WHEN 条件2 THEN ...
+  ELSE ...
+END CASE;</code></pre>
+      </div>
+    </div>
+
+    <pre data-copy><code>-- IF：按分数定等级（课程 p3）
+DELIMITER $$
+CREATE PROCEDURE p3()
+BEGIN
+  DECLARE score INT DEFAULT 58;
+  DECLARE result VARCHAR(10);
+
+  IF score >= 85 THEN
+    SET result := '优秀';
+  ELSEIF score >= 60 THEN
+    SET result := '及格';
+  ELSE
+    SET result := '不及格';
+  END IF;
+
+  SELECT result;   -- 不及格
+END$$
+DELIMITER ;
+
+-- CASE：按月份定季度（课程 p6）
+DELIMITER $$
+CREATE PROCEDURE p6(IN month INT)
+BEGIN
+  DECLARE result VARCHAR(10);
+
+  CASE
+    WHEN month BETWEEN 1 AND 3 THEN SET result := '第一季度';
+    WHEN month BETWEEN 4 AND 6 THEN SET result := '第二季度';
+    WHEN month BETWEEN 7 AND 9 THEN SET result := '第三季度';
+    WHEN month BETWEEN 10 AND 12 THEN SET result := '第四季度';
+    ELSE SET result := '非法参数';
+  END CASE;
+
+  SELECT CONCAT('你输入的月份为：', month, '，所属季度为：', result);
+END$$
+DELIMITER ;
+
+CALL p6(7);    -- 第三季度
+CALL p6(13);   -- 非法参数</code></pre>
+    <p class="check">三个高频错：<code>END IF</code> / <code>END CASE</code> 少写（<code>1064</code>）；<code>CASE</code> 当<b>语句</b>用时每个 <code>WHEN</code> 后面要跟完整语句，不能直接写表达式；<code>CASE</code> 当<b>表达式</b>用时（<code>SELECT CASE WHEN ... END</code>）结尾没有 <code>CASE</code>，只有 <code>END</code>——这两种别混。</p>
+
+    <h2 id="loop">5. 三种循环</h2>
+    <p>三个都能做事，区别在<b>「条件判断在开头还是结尾」</b>，以及<b>能不能中途跳出去</b>。</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+      <svg viewBox="0 0 680 250" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+        <rect x="6" y="6" width="668" height="238" rx="12" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="24" y="32" font-size="13" font-weight="600" fill="#4e5564">三种循环：判断在前、判断在后、自己判</text>
+
+        <rect x="24" y="44" width="192" height="26" rx="6" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="120" y="61" font-size="11" font-weight="700" text-anchor="middle" fill="#1f2329">WHILE · 先判断</text>
+        <rect x="244" y="44" width="192" height="26" rx="6" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="340" y="61" font-size="11" font-weight="700" text-anchor="middle" fill="#1f2329">REPEAT · 先执行</text>
+        <rect x="464" y="44" width="192" height="26" rx="6" fill="#e6f3f6" stroke="#b9dde5"/>
+        <text x="560" y="61" font-size="11" font-weight="700" text-anchor="middle" fill="#00566b">LOOP · 自己控</text>
+
+        <rect x="24" y="82" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="36" y="99" font-size="9.8" fill="#4e5564">① 判断条件，假就退出</text>
+        <rect x="244" y="82" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="256" y="99" font-size="9.8" fill="#4e5564">① 先跑一遍循环体</text>
+        <rect x="464" y="82" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="476" y="99" font-size="9.8" fill="#4e5564">① 死循环，靠 LEAVE 出</text>
+
+        <rect x="24" y="122" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="36" y="139" font-size="9.8" fill="#4e5564">② 真：执行循环体</text>
+        <rect x="244" y="122" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="256" y="139" font-size="9.8" fill="#4e5564">② 再判断 UNTIL 条件</text>
+        <rect x="464" y="122" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="476" y="139" font-size="9.8" fill="#4e5564">② ITERATE 直接跳回去</text>
+
+        <rect x="24" y="162" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="36" y="179" font-size="9.8" fill="#4e5564">③ 回头再判断，可能 0 次</text>
+        <rect x="244" y="162" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="256" y="179" font-size="9.8" fill="#4e5564">③ 成立才退出，至少 1 次</text>
+        <rect x="464" y="162" width="192" height="26" rx="6" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="476" y="179" font-size="9.8" fill="#4e5564">③ 没有 LEAVE 就是死循环</text>
+
+        <text x="24" y="212" font-size="9.8" fill="#8a9099">前两个是「条件驱动」，第三个是「跳转驱动」——LOOP 本身不带条件，</text>
+        <text x="24" y="228" font-size="9.8" fill="#8a9099">安全全靠你自己写的 IF ... LEAVE。</text>
+      </svg>
+      </div>
+      <figcaption><b>图 2</b>别背语法，记顺序：<code>WHILE</code> 先问「还该不该做」，<code>REPEAT</code> 先做再问「够没够」，<code>LOOP</code> 什么也不问。<span class="fig-hint">窄屏可左右滑动</span></figcaption>
+    </figure>
+
+    <pre data-copy><code>-- WHILE：1 累加到 n（课程 p7）
+DELIMITER $$
+CREATE PROCEDURE p7(IN n INT)
+BEGIN
+  DECLARE total INT DEFAULT 0;
+
+  WHILE n > 0 DO
+    SET total := total + n;
+    SET n := n - 1;
+  END WHILE;
+
+  SELECT total;
+END$$
+DELIMITER ;
+
+-- REPEAT：同一件事换个写法（课程 p8）
+DELIMITER $$
+CREATE PROCEDURE p8(IN n INT)
+BEGIN
+  DECLARE total INT DEFAULT 0;
+
+  REPEAT
+    SET total := total + n;
+    SET n := n - 1;
+  UNTIL n &lt;= 0
+  END REPEAT;
+
+  SELECT total;
+END$$
+DELIMITER ;
+
+-- LOOP：1 到 n 之间的偶数累加（课程 p10）
+DELIMITER $$
+CREATE PROCEDURE p10(IN n INT)
+BEGIN
+  DECLARE total INT DEFAULT 0;
+
+  sum: LOOP
+    IF n &lt;= 0 THEN
+      LEAVE sum;                -- 等价于 break
+    END IF;
+
+    IF n % 2 = 1 THEN
+      SET n := n - 1;
+      ITERATE sum;              -- 等价于 continue：跳过本轮剩下的语句
+    END IF;
+
+    SET total := total + n;
+    SET n := n - 1;
+  END LOOP sum;
+
+  SELECT total;
+END$$
+DELIMITER ;
+
+CALL p7(100);    -- 5050
+CALL p8(10);     -- 55
+CALL p10(100);   -- 2550（2+4+…+100）</code></pre>
+    <p class="check"><code>LEAVE 标签</code> = break，<code>ITERATE 标签</code> = continue，标签就是 <code>LOOP</code> 前面那个名字（<code>sum:</code>）。<b>标签可以省，但省了就没法 LEAVE</b>，所以 LOOP 基本都带标签。写循环前先回答一句：<b>它靠什么停下来</b>——答不出来就是死循环。</p>
+
+    <h2 id="param">6. 参数：IN / OUT / INOUT</h2>
+
+    <table class="t-auto">
+      <thead><tr><th style="width:14%">方向</th><th style="width:30%">含义</th><th style="width:28%">在过程里</th><th>调用时</th></tr></thead>
+      <tbody>
+        <tr><td><b>IN</b></td><td>输入，<b>默认</b>。传值进去</td><td>只读，改它不影响外面</td><td><code>CALL p(92, @r)</code> 直接给值</td></tr>
+        <tr><td><b>OUT</b></td><td>输出，用来「返回」结果</td><td>进过程时是 <code>NULL</code>，赋值才能带出去</td><td>必须给变量：<code>@r</code></td></tr>
+        <tr><td><b>INOUT</b></td><td>既输入又输出</td><td>能读到传入值，改完能带出去</td><td>必须给变量：<code>@score</code></td></tr>
+      </tbody>
+    </table>
+
+    <pre data-copy><code>-- IN 进、OUT 出：课程 p3 的带参数版本（先删掉上面那个无参的 p3）
+DROP PROCEDURE IF EXISTS p3;
+
+DELIMITER $$
+CREATE PROCEDURE p3(IN score INT, OUT result VARCHAR(10))
+BEGIN
+  IF score >= 85 THEN
+    SET result := '优秀';
+  ELSEIF score >= 60 THEN
+    SET result := '及格';
+  ELSE
+    SET result := '不及格';
+  END IF;
+END$$
+DELIMITER ;
+
+CALL p3(92, @r);
+SELECT @r;          -- 优秀
+
+-- INOUT：200 分制折算成百分制（课程 p5）
+DELIMITER $$
+CREATE PROCEDURE p5(INOUT score DOUBLE)
+BEGIN
+  SET score := score * 0.5;
+END$$
+DELIMITER ;
+
+SET @score = 198;
+CALL p5(@score);
+SELECT @score;      -- 99</code></pre>
+    <p class="check">课件里写的是 <code>CALL p5(score)</code>，少个 <code>@</code> 会报 <code>1054 Unknown column 'score'</code>——它把 <code>score</code> 当成了列名去表里找。<b>OUT / INOUT 位置只认变量</b>，常量、表达式都不行。</p>
+
+    <div class="note plain"><b>同名过程不会覆盖</b>
+    <p>同名再 <code>CREATE</code> 报 <code>1304 PROCEDURE p3 already exists</code>。<b>过程和函数都没有 <code>OR REPLACE</code></b>（只有视图有），所以改定义只有一条路：<code>DROP PROCEDURE IF EXISTS p3;</code> 再重建。这也意味着线上重建会有一段「过程不存在」的空窗——要么在低峰做，要么先建 <code>p3_new</code> 再改名。</p>
+    </div>
+
+    <h2 id="cursor">7. 游标与 handler</h2>
+    <p>游标（CURSOR）是<b>「把查询结果集拿在手里，一行一行处理」</b>的东西。课程把它比作 C 的结构体、Java 的实体类，其实更像迭代器：打开、取下一行、关掉。四步固定：</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+      <svg viewBox="0 0 680 250" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+        <rect x="6" y="6" width="668" height="238" rx="12" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="24" y="32" font-size="12.6" font-weight="600" fill="#4e5564">游标四步：声明时不执行，打开时才算结果集</text>
+
+        <rect x="24" y="52" width="188" height="32" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="36" y="65" font-size="8.6" fill="#8a9099">1 · DECLARE</text>
+        <text x="36" y="78" font-size="9.4" fill="#1f2329">DECLARE c CURSOR FOR SELECT …</text>
+
+        <rect x="24" y="96" width="188" height="32" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="36" y="109" font-size="8.6" fill="#8a9099">2 · OPEN</text>
+        <text x="36" y="122" font-size="9.4" fill="#1f2329">OPEN c;</text>
+
+        <rect x="24" y="140" width="188" height="32" rx="7" fill="#e6f3f6" stroke="#00758f" stroke-width="1.3"/>
+        <text x="36" y="153" font-size="8.6" fill="#00566b">3 · FETCH（循环里反复跑）</text>
+        <text x="36" y="166" font-size="9.4" fill="#00566b">FETCH c INTO uname, upro;</text>
+
+        <rect x="24" y="184" width="188" height="32" rx="7" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="36" y="197" font-size="8.6" fill="#8a9099">4 · CLOSE</text>
+        <text x="36" y="210" font-size="9.4" fill="#1f2329">CLOSE c;</text>
+
+        <text x="232" y="66" font-size="9.6" fill="#4e5564">只登记一句 SELECT，此刻不执行、不占资源</text>
+        <text x="232" y="110" font-size="9.6" fill="#4e5564">服务端真正执行那句 SELECT，结果集定住</text>
+        <text x="232" y="154" font-size="9.6" fill="#4e5564">取下一行写进变量；<tspan font-weight="600" fill="#9a3b32">取完还取 → NOT FOUND</tspan></text>
+        <text x="232" y="198" font-size="9.6" fill="#4e5564">释放服务端游标资源，晚关就是一直占着</text>
+
+        <rect x="232" y="220" width="420" height="20" rx="5" fill="#fdf1ef" stroke="#f2d6d1"/>
+        <text x="240" y="234" font-size="9.2" fill="#9a3b32">没有 NOT FOUND 的 handler：循环停不下来，变量留着上一行的值</text>
+      </svg>
+      </div>
+      <figcaption><b>图 3</b>第 3 步在循环里反复跑，每次处理一行。四步里最容易被省掉的是第 4 步和第 3 步的退出条件——省哪一步都会出问题。<span class="fig-hint">窄屏可左右滑动</span></figcaption>
+    </figure>
+
+    <p>课程给了一个很典型的场景：把 <code>tb_user</code> 里年龄小于给定值的用户，逐行搬进一张新表。先看<b>不加 handler 的版本</b>——它是课件里第一个 p11：</p>
+
+    <pre data-copy><code>DELIMITER $$
+CREATE PROCEDURE p11(IN uage INT)
+BEGIN
+  DECLARE uname VARCHAR(100);
+  DECLARE upro  VARCHAR(100);
+  DECLARE u_cursor CURSOR FOR
+    SELECT name, profession FROM tb_user WHERE age &lt;= uage;
+
+  DROP TABLE IF EXISTS tb_user_pro;
+  CREATE TABLE tb_user_pro (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100),
+    profession VARCHAR(100)
+  );
+
+  OPEN u_cursor;
+
+  read_loop: LOOP
+    FETCH u_cursor INTO uname, upro;
+    INSERT INTO tb_user_pro VALUES (NULL, uname, upro);
+  END LOOP;
+
+  CLOSE u_cursor;
+END$$
+DELIMITER ;</code></pre>
+
+    <div class="note danger"><b>这段会一直插下去，不会自己停</b>
+    <p>结果集取完之后，<code>FETCH</code> 只会抛一个 <code>02000</code>（MySQL 错误码 <code>1329 No data</code>）的<b>警告</b>，不中止过程；而 <code>LOOP</code> 里没人接这个警告、也没人 <code>LEAVE</code>，于是变量保持上一行的值，同一行被反复插入。<br>这不是「报个错就结束」，是<b>表和 CPU 一起涨</b>——只能 <code>KILL</code> 会话。有人把它说成「取空就报 1329 退出」，那是把警告当成了错误。</p>
+    </div>
+
+    <p>修法就是课程第二个版本：加一条 <b>EXIT 型 handler</b>，把「取不到」变成「关游标、退出整个过程」。</p>
+
+    <pre data-copy><code>DELIMITER $$
+CREATE PROCEDURE p11(IN uage INT)
+BEGIN
+  DECLARE uname VARCHAR(100);
+  DECLARE upro  VARCHAR(100);
+  DECLARE u_cursor CURSOR FOR
+    SELECT name, profession FROM tb_user WHERE age &lt;= uage;
+
+  -- 监听到 NOT FOUND（02000）就关游标、退出整个 BEGIN 块
+  DECLARE EXIT HANDLER FOR NOT FOUND CLOSE u_cursor;
+
+  DROP TABLE IF EXISTS tb_user_pro;
+  CREATE TABLE tb_user_pro (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100),
+    profession VARCHAR(100)
+  );
+
+  OPEN u_cursor;
+
+  read_loop: LOOP
+    FETCH u_cursor INTO uname, upro;
+    INSERT INTO tb_user_pro VALUES (NULL, uname, upro);
+  END LOOP;
+
+  CLOSE u_cursor;
+END$$
+DELIMITER ;
+
+CALL p11(25);
+SELECT COUNT(*) FROM tb_user_pro;   -- 与 tb_user 中 age <= 25 的行数一致</code></pre>
+    <p class="check">验收就一句话：<code>tb_user_pro</code> 的行数 = <code>SELECT COUNT(*) FROM tb_user WHERE age &lt;= 25</code>。<b>数字对不上，或者查这条 SQL 时已经卡住</b>，说明 handler 没生效——先确认 <code>DECLARE ... HANDLER</code> 写在了 <code>CURSOR</code> 之后。</p>
+
+    <div class="note warn"><b>声明顺序是硬规定</b>
+    <p>一个 <code>BEGIN … END</code> 里，三类声明必须按这个顺序：<b>变量和条件 → 游标 → handler</b>。而且全部要在可执行语句之前。顺序错了报 <code>1064</code>，位置错了也报 <code>1064</code>——这个错不会告诉你「应该换个地方写」。</p>
+    </div>
+
+    <p>还有一层「完成」的含义：<code>EXIT</code> 是<b>终止整个 BEGIN 块</b>，不是跳出循环。所以 <code>CLOSE</code> 得在 handler 里做（上面就是这么写的），否则游标会一直开着到过程结束。想只跳出循环、后面继续跑，用 <code>LEAVE 标签</code>，别用 EXIT handler。</p>
+
+    <div class="note plain"><b>游标是最后的手段</b>
+    <p>一行一次 <code>FETCH</code> + 一次 <code>INSERT</code>，1 万行就是 2 万次往返服务端内部，比一条 <code>INSERT INTO ... SELECT ...</code> 慢一到两个数量级。只有当「每行要做的事不一样」（不同表、要调别的过程、要拼复杂判断）时才值得上游标。</p>
+    </div>
+
+    <h2 id="func">8. 存储函数</h2>
+    <p>存储函数就是<b>有返回值的存储过程</b>，参数只能是 <code>IN</code>。它能出现在 <code>SELECT</code> 的列里（<code>SELECT fun1(100)</code>），过程不行——这是唯一的实用差别。</p>
+
+    <table class="t-auto">
+      <thead><tr><th style="width:20%">比一比</th><th style="width:40%">存储过程 PROCEDURE</th><th>存储函数 FUNCTION</th></tr></thead>
+      <tbody>
+        <tr><td>怎么调</td><td><code>CALL p(...)</code></td><td>写在表达式里：<code>SELECT f(1)</code></td></tr>
+        <tr><td>返回值</td><td>靠 <code>OUT</code> / <code>INOUT</code> 带出来</td><td><code>RETURNS 类型</code> + <code>RETURN 值</code>，必须有</td></tr>
+        <tr><td>参数</td><td><code>IN</code> / <code>OUT</code> / <code>INOUT</code></td><td>只能 <code>IN</code></td></tr>
+        <tr><td>能不能返回结果集</td><td>能（里面直接 <code>SELECT</code>）</td><td><b>不能</b>，只能用 <code>SELECT ... INTO</code></td></tr>
+        <tr><td>限制</td><td>较少</td><td>不能动态 SQL、不能递归、不能起事务，语句级复制下还会加表锁</td></tr>
+      </tbody>
+    </table>
+
+    <pre data-copy><code>DELIMITER $$
+CREATE FUNCTION fun1(n INT)
+RETURNS INT DETERMINISTIC
+BEGIN
+  DECLARE total INT DEFAULT 0;
+
+  WHILE n > 0 DO
+    SET total := total + n;
+    SET n := n - 1;
+  END WHILE;
+
+  RETURN total;
+END$$
+DELIMITER ;
+
+SELECT fun1(100);   -- 5050，像内置函数一样用</code></pre>
+
+    <div class="note danger"><b>开 binlog 时，函数比过程多一道坎</b>
+    <p>不写 <code>DETERMINISTIC</code> / <code>NO SQL</code> / <code>READS SQL DATA</code> 中的任意一个，直接报：<br><code>1418 This function has none of DETERMINISTIC, NO SQL, or READS SQL DATA in its declaration and binary logging is enabled</code>。<br>原因是语句级复制下从库会重放函数调用，函数不确定就会主从数据不一致。三个特征值按实际行为选：只读数据用 <code>READS SQL DATA</code>，纯计算用 <code>DETERMINISTIC</code>，不碰库用 <code>NO SQL</code>。<b>别为了过报错随手加 <code>DETERMINISTIC</code></b>，那是在撒谎。触发器没有这个开关，因为它被默认当成确定性。</p>
+    </div>
+
+    <p>课程还有一句判断值得记住：<b>「存储函数用的较少，能用存储过程的地方都可以用存储过程替换」</b>。真正的理由不是习惯，是限制：函数不能返回结果集、不能动态 SQL、不能递归，语句级复制时调用它的语句会退化成串行。所以默认写过程，只有当你要在 SQL 里像内置函数那样用它时，才写函数。</p>
+
+    <h2 id="pitfalls">9. 六个坑</h2>
+    <table class="t-auto">
+      <thead><tr><th style="width:26%">症状</th><th style="width:38%">原因</th><th>怎么解</th></tr></thead>
+      <tbody>
+        <tr><td><code>1064</code> 语法错，光标停在 <code>END</code></td><td>命令行没改定界符，第一个 <code>;</code> 就截断了</td><td>前面加 <code>DELIMITER $$</code>，结束补 <code>DELIMITER ;</code></td></tr>
+        <tr><td><code>1064</code>，但语法看着没问题</td><td><code>DECLARE</code> 写在了可执行语句后面，或 handler 写在了游标前面</td><td>顺序：变量 → 游标 → handler，且都在块首</td></tr>
+        <tr><td>过程跑不完、表一直涨</td><td>游标取空后 <code>FETCH</code> 只给警告，<code>LOOP</code> 没退出条件</td><td><code>DECLARE EXIT HANDLER FOR NOT FOUND</code></td></tr>
+        <tr><td><code>1054 Unknown column</code></td><td><code>OUT</code> 参数传了常量或漏了 <code>@</code></td><td>先 <code>SET @r = NULL</code>，再 <code>CALL p(1, @r)</code></td></tr>
+        <tr><td><code>1418</code> / <code>1419</code></td><td>函数没写确定性特征（1418）；开了 binlog 又要建函数或会写数据的过程，却没有 <code>SUPER</code>（1419）</td><td>补 <code>DETERMINISTIC</code> 等特征；或由管理员授权 / 调整 <code>log_bin_trust_function_creators</code></td></tr>
+        <tr><td>迁移后报 <code>1449</code></td><td>定义者 <code>DEFINER='old'@'%'</code> 在新库不存在</td><td>建之前 <code>DROP</code> 重来，或 <code>ALTER ... SQL SECURITY INVOKER</code></td></tr>
+      </tbody>
+    </table>
+
+    <div class="note tip"><b>一个习惯，省掉一半排查</b>
+    <p>过程里每一步都想看中间值，就用 <code>SELECT 变量</code> 打点——MySQL 没有 <code>PRINT</code>，<code>SELECT</code> 就是打印。但注意<b>过程中所有 <code>SELECT</code> 都会变成结果集返回给客户端</b>，正式给应用调用前，记得把调试用的 <code>SELECT</code> 删掉，否则应用可能拿到多个结果集而报错。</p>
+    </div>
+
+    <section class="quiz" id="quiz">
+      <p class="quiz-head">自测三问<span>先自己答，再展开对照</span></p>
+      <details><summary><span class="qno">Q1</span><span class="ask">同样 100 条 INSERT，写成存储过程就比在应用里循环发 100 次快吗？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p><b>快在往返，不在执行。</b>过程省掉 99 次网络来回和 99 次解析，这部分是实打实的；但每条 INSERT 的写盘、索引维护一点没变。<br>如果这 100 条能合成一条 <code>INSERT ... VALUES (...),(...)</code> 或多行 <code>INSERT ... SELECT</code>，那比存储过程还快——<b>先想能不能少发语句，再想怎么发</b>。</p></div></details>
+      <details><summary><span class="qno">Q2</span><span class="ask">游标循环里不放 NOT FOUND handler，会在什么时候出错？报什么？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p><b>不会「出错」，会停不下来。</b>取完最后一行后再 <code>FETCH</code>，只产生 <code>02000</code>（错误码 <code>1329 No data</code>）的警告，过程继续执行；变量保持上一行的值，于是同一行被反复插入，直到你 <code>KILL</code> 会话。<br>所以 handler 不是「防报错」，是<b>给循环一个退出信号</b>。</p></div></details>
+      <details><summary><span class="qno">Q3</span><span class="ask">过程参数写 <code>OUT result VARCHAR(10)</code>，调用时 <code>CALL p3(92, 'x')</code> 行不行？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p>不行。<code>OUT</code> / <code>INOUT</code> 位置上必须是<b>变量</b>，常量写不进去。<br>正确写法：<code>CALL p3(92, @r); SELECT @r;</code>。而且 <code>OUT</code> 参数在过程开始时是 <code>NULL</code>，过程里忘了赋值，外面拿到的就是 <code>NULL</code>。</p></div></details>
+    </section>
+
+    <h2 id="sources">资料</h2>
+    <p class="refs">官方文档：<a href="https://dev.mysql.com/doc/refman/8.0/en/create-procedure.html">CREATE PROCEDURE</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/stored-program-variables.html">Variables in Stored Programs</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/if.html">IF Statement</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/case.html">CASE Statement</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/while.html">WHILE</a> / <a href="https://dev.mysql.com/doc/refman/8.0/en/repeat.html">REPEAT</a> / <a href="https://dev.mysql.com/doc/refman/8.0/en/loop.html">LOOP</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/cursors.html">Cursors</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/declare-handler.html">DECLARE HANDLER</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/create-function.html">CREATE FUNCTION</a></p>
+    <p class="source">核对日期 2026-11-28。内容按课程「存储过程」章编排（语法 → 变量 → IF → 参数 → CASE → 循环 → 游标 → handler → 函数），代码按课程 14 个例子重写并修了原文的笔误（<code>CALL p5(score)</code> 缺 <code>@</code>、<code>defatult</code>、<code>innint</code>、<code>p10</code> 的退出条件写成了 <code>n &lt;= 10</code>、Navicat 的 <code>call p7(n: 100)</code> 写法）；声明顺序、游标属性、<code>1418</code> / <code>1449</code> 的成因来自 MySQL 8.0 官方文档。<b>这些命令没有在真实实例上逐条执行过</b>，第一次跑时以每段的验收输出为准。</p>
+
+    <div class="footer"><a href="../index.html">← 总目录</a> · 4.2 存储过程 · 下一篇：<a href="04-03-触发器.html">4.3 触发器</a></div>
+  </main>
+</div>
+</body>
+</html>

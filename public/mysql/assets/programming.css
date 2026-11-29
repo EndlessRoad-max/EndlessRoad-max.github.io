@@ -1,0 +1,184 @@
+/* 进阶篇 04 系列：4.2 存储过程 / 4.3 触发器 的专用版式。
+   与 view.css 共用一身（body 带 view-page prog-page），这里只补三样：
+   变量三兄弟卡片、语法并排版面、触发器时机矩阵，外加总结图的裁切。 */
+
+.prog-page .main { max-width: 880px; }
+
+/* ---- 变量三兄弟：三张卡，一眼看出「谁定义、活多久」 ---- */
+.vars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0 20px;
+}
+.vars > div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 13px 14px 11px;
+}
+.vars h4 {
+  margin: 0 0 9px;
+  font-size: 13.4px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vars h4 code { font-size: 12px; }
+.vars .k {
+  font-size: 10.4px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.vars .k.sys { color: #00566b; background: #e6f3f6; }
+.vars .k.usr { color: #8a6535; background: #fdf3e3; }
+.vars .k.loc { color: #216a43; background: #ecf6ef; }
+.vars dl { margin: 0; }
+.vars dt {
+  font-size: 11.4px;
+  color: var(--muted);
+  margin-top: 7px;
+  letter-spacing: .02em;
+}
+.vars dd {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.vars dd code { font-size: 11.6px; }
+
+/* ---- 两段语法并排（IF / CASE、while / repeat 这类对照） ---- */
+.duo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+.duo > div > p {
+  margin: 0 0 6px;
+  font-size: 12.4px;
+  color: var(--muted);
+  letter-spacing: .02em;
+}
+.duo pre { margin: 0; }
+
+/* ---- 触发器时机矩阵：行=时机，列=事件，格子=OLD/NEW 有没有 ---- */
+.mx-scroll { overflow-x: auto; margin: 16px 0 18px; }
+.matrix {
+  display: grid;
+  grid-template-columns: 68px repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 468px;
+}
+.matrix > div {
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12.2px;
+  line-height: 1.55;
+}
+.matrix .hd {
+  border: 0;
+  background: transparent;
+  padding: 2px 2px 0;
+  text-align: center;
+  font-size: 11.6px;
+  color: var(--muted);
+  letter-spacing: .02em;
+}
+.matrix .rh {
+  border: 0;
+  background: transparent;
+  padding: 8px 2px;
+  font-weight: 700;
+  font-size: 12.4px;
+  color: var(--text);
+  text-align: right;
+}
+.matrix .rh span { display: block; font-weight: 400; font-size: 10.6px; color: var(--muted); }
+.matrix .cell b { display: block; font-size: 12.6px; font-weight: 600; }
+.matrix .cell span { display: block; color: var(--muted); font-size: 11.3px; margin-top: 2px; }
+.matrix .ok  { background: #ecf6ef; border: 1px solid #cfe6d8; }
+.matrix .ok b { color: #216a43; }
+.matrix .ro  { background: #f5f9fb; border: 1px solid #dbe6ec; }
+.matrix .ro b { color: #00566b; }
+.matrix .no  { background: #fdf1ef; border: 1px solid #f2d6d1; }
+.matrix .no b { color: #9a3b32; }
+
+/* ---- 课程总结图：原图底部有一条红色水印条，用裁切挡掉 ---- */
+.prog-page figure.fig img.shot {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+  object-position: top center;
+  aspect-ratio: 1583 / 845;
+}
+
+/* ---- 四对象总览：2×2 卡片，左边框按对象着色 ---- */
+.four {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 20px;
+}
+.four > article {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  background: #fff;
+  padding: 13px 16px 12px;
+}
+.four > article.o2 { border-left-color: #277448; }
+.four > article.o3 { border-left-color: #c8871f; }
+.four > article.o4 { border-left-color: #9a3b32; }
+.four h3 {
+  margin: 0 0 5px;
+  font-size: 14.4px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.four h3 small {
+  font-size: 10.4px;
+  letter-spacing: .07em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.four .one {
+  margin: 0 0 8px;
+  font-size: 12.7px;
+  line-height: 1.66;
+  color: var(--text-2);
+}
+.four ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.68;
+  color: var(--text-2);
+}
+.four li { margin: 2px 0; }
+.four li code { font-size: 11.6px; }
+
+/* ---- 窄屏 ---- */
+@media (max-width: 760px) {
+  .vars { grid-template-columns: 1fr; }
+  .duo { grid-template-columns: 1fr; }
+  .four { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .prog-page .matrix { min-width: 0; grid-template-columns: 56px repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .prog-page .matrix > div { padding: 7px 7px; font-size: 11.6px; }
+}
+
+@media print {
+  .prog-page .mx-scroll { overflow: visible; }
+  .prog-page figure.fig img.shot { aspect-ratio: auto; }
+}

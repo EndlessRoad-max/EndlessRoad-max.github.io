@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>4.3 触发器 · MySQL 笔记</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/view.css">
+<link rel="stylesheet" href="../assets/programming.css">
+<script src="../assets/view.js" defer></script>
+</head>
+<body class="view-page prog-page">
+<div class="layout">
+
+  <nav class="sidebar">
+    <p class="side-title">本页目录</p>
+    <ul class="nav-tree">
+      <li><a class="leaf" href="#what">1. 它是什么</a></li>
+      <li><a class="leaf" href="#oldnew">2. OLD 与 NEW</a></li>
+      <li><a class="leaf" href="#syntax">3. 语法与三个规矩</a></li>
+      <li><a class="leaf" href="#case">4. 案例：三个触发器记账</a></li>
+      <li><a class="leaf" href="#pitfalls">5. 六个坑</a></li>
+      <li><a class="leaf" href="#when">6. 该不该用</a></li>
+      <li><a class="leaf" href="#quiz">自测三问</a></li>
+    </ul>
+
+    <p class="side-title" style="margin-top:22px">当前位置</p>
+    <ul class="nav-tree">
+      <li><a href="../index.html" class="root">↑ 总目录</a>
+        <ul>
+          <li><a class="group" href="04-01-视图.html">04 视图 / 存储过程 / 触发器</a>
+            <ul>
+              <li><a class="leaf" href="04-01-视图.html">4.1 视图</a></li>
+              <li><a class="leaf" href="04-02-存储过程.html">4.2 存储过程</a></li>
+              <li><span class="current">4.3 触发器</span></li>
+              <li><a class="leaf" href="04-04-四个对象总结.html">4.4 四个对象总结</a></li>
+            </ul>
+          </li>
+          <li><a class="leaf" href="07-MySQL管理.html">07 MySQL 管理</a></li>
+        </ul>
+      </li>
+    </ul>
+  </nav>
+
+  <main class="main">
+
+    <div class="crumb"><a href="../index.html">总目录</a> / 进阶篇 / 4.3</div>
+    <h1><span class="chapter-no">4.3</span>触发器</h1>
+    <p class="lede">触发器是<b>挂在表上的、由 DML 自动触发的代码块</b>：谁 <code>INSERT</code> / <code>UPDATE</code> / <code>DELETE</code> 这张表，触发器就跑，不用谁去 <code>CALL</code>。它只有三个旋钮——<b>时机、事件、行</b>。这一页先讲清 <code>OLD</code> / <code>NEW</code> 什么时候有、什么时候没有，再给一套能直接用的日志表方案，最后说清它为什么最容易埋雷。</p>
+
+    <div class="meta">
+      <span>进阶篇 · 4.3</span>
+      <span>更新：2026-11-28</span>
+      <span>环境：MySQL 8.0</span>
+    </div>
+
+    <section class="quick">
+      <p class="quick-head">一屏速记<span>合上笔记，这 5 条要能自己说出来</span></p>
+      <ol>
+        <li>触发器 = <b>表 + 时机(BEFORE/AFTER) + 事件(INSERT/UPDATE/DELETE) + FOR EACH ROW</b>。<b>只有行级</b>，没有语句级。</li>
+        <li><code>NEW</code> 只在 INSERT / UPDATE 有，<code>OLD</code> 只在 UPDATE / DELETE 有。用错了直接报错，不是给 <code>NULL</code>。</li>
+        <li><code>NEW</code> 只有 <b>BEFORE</b> 里能改（<code>SET NEW.col = ...</code>）；AFTER 里改它没用，行已经写完了。</li>
+        <li><b>BEFORE 里自增列 <code>NEW.id</code> 是 0</b>，真实 id 要等行写进去才有——想记真实 id 就用 AFTER。</li>
+        <li>触发器里<b>不能改触发它的那张表</b>（<code>1442</code>），也不能起事务、不能返回结果集。它适合记账和校验，不适合装业务逻辑。</li>
+      </ol>
+    </section>
+
+    <h2 id="what">1. 它是什么</h2>
+    <p>课程的定义拆开就是三件事：<b>与表有关</b>的数据库对象；在 <code>INSERT</code> / <code>UPDATE</code> / <code>DELETE</code> <b>之前或之后</b>触发；执行的是<b>触发器里写好的那串 SQL</b>。用途课程给了三个词：保证数据完整性、日志记录、数据校验。</p>
+
+    <p>关键在「自动」两个字。存储过程得有人 <code>CALL</code>，触发器不用——<b>只要这张表被改，它就一定跑</b>，不管改的人是应用、是 DBA 手工 SQL，还是另一个存储过程。这也是它唯一的优势，和最大的风险。</p>
+
+    <figure class="fig">
+      <div class="fig-scroll">
+      <svg viewBox="0 0 680 214" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+        <rect x="6" y="6" width="668" height="202" rx="12" fill="#ffffff" stroke="#e4e7ec"/>
+        <text x="24" y="32" font-size="12.6" font-weight="600" fill="#4e5564">一条 DML 经过的五个位置，触发器占第二和第四</text>
+
+        <rect x="24" y="62" width="100" height="50" rx="8" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="74" y="84" font-size="10.4" font-weight="700" text-anchor="middle" fill="#1f2329">DML 语句</text>
+        <text x="74" y="99" font-size="9.2" text-anchor="middle" fill="#8a9099">insert / update</text>
+
+        <rect x="148" y="62" width="116" height="50" rx="8" fill="#e6f3f6" stroke="#00758f" stroke-width="1.3"/>
+        <text x="206" y="84" font-size="10.4" font-weight="700" text-anchor="middle" fill="#00566b">BEFORE 触发器</text>
+        <text x="206" y="99" font-size="9.2" text-anchor="middle" fill="#00566b">写之前</text>
+
+        <rect x="288" y="62" width="124" height="50" rx="8" fill="#f4f8f5" stroke="#d8e6dc"/>
+        <text x="350" y="84" font-size="10.4" font-weight="700" text-anchor="middle" fill="#277448">写 / 改 / 删这一行</text>
+        <text x="350" y="99" font-size="9.2" text-anchor="middle" fill="#8a9099">真正的数据变化</text>
+
+        <rect x="436" y="62" width="116" height="50" rx="8" fill="#e6f3f6" stroke="#00758f" stroke-width="1.3"/>
+        <text x="494" y="84" font-size="10.4" font-weight="700" text-anchor="middle" fill="#00566b">AFTER 触发器</text>
+        <text x="494" y="99" font-size="9.2" text-anchor="middle" fill="#00566b">写之后</text>
+
+        <rect x="576" y="62" width="80" height="50" rx="8" fill="#f7f9fa" stroke="#e4e7ec"/>
+        <text x="616" y="84" font-size="10.4" font-weight="700" text-anchor="middle" fill="#1f2329">语句结束</text>
+        <text x="616" y="99" font-size="9.2" text-anchor="middle" fill="#8a9099">提交 / 回滚</text>
+
+        <path d="M124 87 H142" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M139 83.5 L146 87 L139 90.5 Z" fill="#9aa6b1"/>
+        <path d="M264 87 H282" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M279 83.5 L286 87 L279 90.5 Z" fill="#9aa6b1"/>
+        <path d="M412 87 H430" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M427 83.5 L434 87 L427 90.5 Z" fill="#9aa6b1"/>
+        <path d="M552 87 H570" stroke="#9aa6b1" stroke-width="1.3"/>
+        <path d="M567 83.5 L574 87 L567 90.5 Z" fill="#9aa6b1"/>
+
+        <text x="148" y="130" font-size="9.2" fill="#00566b">能 SET NEW.col 改值</text>
+        <text x="148" y="144" font-size="9.2" fill="#8a9099">改了，写进去的就是新值</text>
+        <text x="436" y="130" font-size="9.2" fill="#00566b">只能读 OLD / NEW</text>
+        <text x="436" y="144" font-size="9.2" fill="#8a9099">改 NEW 不生效，行已写完</text>
+
+        <text x="24" y="172" font-size="9.6" fill="#8a9099">行级：语句影响 N 行，触发器就跑 N 次（一次 update 改 5 行 → 5 条日志）。</text>
+        <text x="24" y="190" font-size="9.6" fill="#8a9099">事务性：触发器里报错，整条语句回滚；BEFORE 失败时这行压根不会写。</text>
+      </svg>
+      </div>
+      <figcaption><b>图 1</b>触发器不改变语句的结果，它只是<b>挤在语句执行路径上的两段回调</b>。想改数据就站 BEFORE，想记账就站 AFTER。<span class="fig-hint">窄屏可左右滑动</span></figcaption>
+    </figure>
+
+    <h2 id="oldnew">2. OLD 与 NEW</h2>
+    <p>触发器里说「那条记录」用两个别名：<code>OLD</code> 指<b>改之前 / 删之前</b>的行，<code>NEW</code> 指<b>插进去 / 改之后</b>的行。它们<b>不是</b>「有就返回值、没有就 NULL」，而是<b>某些事件下根本不存在</b>——写错就报错。</p>
+
+    <div class="mx-scroll">
+      <div class="matrix">
+        <div class="hd"></div>
+        <div class="hd">INSERT</div>
+        <div class="hd">UPDATE</div>
+        <div class="hd">DELETE</div>
+
+        <div class="rh">BEFORE<span>写之前</span></div>
+        <div class="cell ok"><b>NEW 可写</b><span>自增 id 此刻还是 0</span></div>
+        <div class="cell ok"><b>OLD 读，NEW 可写</b><span>能顺手把值改掉</span></div>
+        <div class="cell no"><b>只有 OLD</b><span>引用 NEW 直接报错</span></div>
+
+        <div class="rh">AFTER<span>写之后</span></div>
+        <div class="cell ro"><b>NEW 只读</b><span>自增 id 已是真实值</span></div>
+        <div class="cell ro"><b>OLD / NEW 都只读</b><span>前后值都能拿到</span></div>
+        <div class="cell no"><b>只有 OLD</b><span>行已经删了，只能记一笔</span></div>
+      </div>
+    </div>
+
+    <p class="check">两个必须记住的组合：<b>记真实自增 id → 用 AFTER INSERT</b>（BEFORE 里 <code>NEW.id</code> 是 0）；<b>改一行的值 → 用 BEFORE UPDATE</b>（AFTER 里 <code>SET NEW.col</code> 不报错，但毫无效果，最容易写出「看起来对、数据没变」的代码）。</p>
+
+    <h2 id="syntax">3. 语法与三个规矩</h2>
+
+    <pre data-copy><code>DELIMITER $$
+CREATE TRIGGER 触发器名
+BEFORE | AFTER  INSERT | UPDATE | DELETE
+ON 表名 FOR EACH ROW      -- 行级触发器，MySQL 只有这一种
+BEGIN
+  触发时要执行的 SQL;
+END$$
+DELIMITER ;
+
+SHOW TRIGGERS;                                            -- 当前库的全部触发器
+DROP TRIGGER [库名.]触发器名;                              -- 不写库名就是当前库</code></pre>
+
+    <p>三个规矩，课件没写但在真实库里一定会遇到：</p>
+    <ul>
+      <li><b>同名事件可以挂多个触发器</b>（5.7.2 起）。默认按创建顺序执行，想调顺序在 <code>FOR EACH ROW</code> 后面加 <code>FOLLOWS 别的触发器</code> 或 <code>PRECEDES 别的触发器</code>。</li>
+      <li><b>触发器名在库内唯一</b>，不是表内唯一。同一张表建两个 <code>BEFORE INSERT</code> 可以，但名字不能重；不同库可以同名。</li>
+      <li><b><code>DROP TABLE</code> 会连带删掉表上的触发器</b>。<code>TRUNCATE</code> 不删触发器，也不触发 <code>DELETE</code> 触发器——想记录「清空表」这件事，触发器帮不了你。</li>
+    </ul>
+
+    <div class="note warn"><b><code>OLD</code> / <code>NEW</code> 用错时的报错</b>
+    <p>在 DELETE 触发器里写 <code>NEW.id</code>，报 <code>There is no NEW row in the trigger</code>；在 INSERT 触发器里写 <code>OLD.id</code>，报 <code>There is no OLD row in the trigger</code>。都不带行号，直接卡在建触发器那一步——好处是当场发现，坏处是报错文字不会告诉你「该改成 OLD」。</p>
+    </div>
+
+    <h2 id="case">4. 案例：三个触发器记账</h2>
+    <p>课程的场景最实用：给 <code>tb_user</code> 挂三个触发器，谁的增删改都往 <code>user_logs</code> 里记一笔。先建表：</p>
+
+    <pre data-copy><code>CREATE TABLE user_logs (
+  id             INT PRIMARY KEY AUTO_INCREMENT,
+  operation      VARCHAR(20),      -- insert / update / delete
+  operate_time   DATETIME,
+  operate_id     INT,              -- 被改的那行主键
+  operate_params VARCHAR(500)      -- 改成什么了
+);</code></pre>
+
+    <p>三个触发器结构一样，差别只在<b>事件</b>和<b>拿得到 OLD 还是 NEW</b>：</p>
+
+    <pre data-copy><code>-- ① 插入：用 NEW（AFTER 里才有真实自增 id）
+DELIMITER $$
+CREATE TRIGGER tb_user_insert_trigger
+AFTER INSERT ON tb_user FOR EACH ROW
+BEGIN
+  INSERT INTO user_logs(operation, operate_time, operate_id, operate_params)
+  VALUES ('insert', NOW(), NEW.id,
+          CONCAT('插入的内容：id=', NEW.id, ', name=', NEW.name,
+                 ', phone=', NEW.phone, ', email=', NEW.email,
+                 ', profession=', NEW.profession));
+END$$
+DELIMITER ;
+
+-- ② 修改：OLD 是改之前，NEW 是改之后
+DELIMITER $$
+CREATE TRIGGER tb_user_update_trigger
+AFTER UPDATE ON tb_user FOR EACH ROW
+BEGIN
+  INSERT INTO user_logs(operation, operate_time, operate_id, operate_params)
+  VALUES ('update', NOW(), NEW.id,
+          CONCAT('改之前：name=', OLD.name, ', phone=', OLD.phone,
+                 ', profession=', OLD.profession,
+                 ' → 改之后：name=', NEW.name, ', phone=', NEW.phone,
+                 ', profession=', NEW.profession));
+END$$
+DELIMITER ;
+
+-- ③ 删除：只有 OLD，也没有「之后」的数据
+DELIMITER $$
+CREATE TRIGGER tb_user_delete_trigger
+AFTER DELETE ON tb_user FOR EACH ROW
+BEGIN
+  INSERT INTO user_logs(operation, operate_time, operate_id, operate_params)
+  VALUES ('delete', NOW(), OLD.id,
+          CONCAT('删除的内容：id=', OLD.id, ', name=', OLD.name,
+                 ', phone=', OLD.phone, ', email=', OLD.email,
+                 ', profession=', OLD.profession));
+END$$
+DELIMITER ;</code></pre>
+
+    <div class="note danger"><b>课件这三段有四处笔误，照抄会炸</b>
+    <p>① <code>delete</code> 触发器里写成了 <code>'insert'</code>，还用了 <code>new.id</code>、<code>new.name</code>——DELETE 事件没有 NEW，<b>建的时候就报 <code>There is no NEW row in the trigger</code></b>；<br>② <code>insert</code> 用例里列名写成 <code>phtone</code>，值里是 <code>'1'1</code>（少个逗号）；<br>③ 建表语句在课件截图里没给全，<code>user_logs</code> 的 <code>operation</code> 字段长度也要够放 <code>'update'</code>；<br>④ <code>call p7(n: 100)</code> 这类 <code>n:</code> 是 Navicat 的参数提示，不是 SQL，命令行里要写 <code>CALL p7(100)</code>。</p>
+    </div>
+
+    <p>验证一步到位——做三件事，看日志表：</p>
+
+    <pre data-copy><code>-- 1. 插一行（id=25）
+INSERT INTO tb_user(id, name, phone, email, profession, age, gender, status, createtime)
+VALUES (25, '二皇子', '18809012123', 'erhuangzi@163.com', '软件工程', 23, '1', '1', NOW());
+
+-- 2. 改一批（5 行 → 触发器跑 5 次 → 5 条日志）
+UPDATE tb_user SET age = 32 WHERE id &lt;= 5;
+
+-- 3. 删一行
+DELETE FROM tb_user WHERE id = 26;
+
+-- 看账
+SELECT id, operation, operate_time, operate_id, LEFT(operate_params, 60) AS params
+FROM user_logs ORDER BY id DESC LIMIT 10;</code></pre>
+    <p class="check">验收：<code>user_logs</code> 里出现 1 条 <code>insert</code>、5 条 <code>update</code>、1 条 <code>delete</code>。<b>update 那步是重点</b>——只发了一条语句，日志却有 5 条，这就是「行级」两个字的实际含义。</p>
+
+    <h2 id="pitfalls">5. 六个坑</h2>
+    <table class="t-auto">
+      <thead><tr><th style="width:27%">现象</th><th style="width:40%">原因</th><th>怎么办</th></tr></thead>
+      <tbody>
+        <tr><td><code>1442 Can't update table … in stored function/trigger</code></td><td>触发器里去改<b>触发它的那张表</b>（比如插完 <code>tb_user</code> 又 <code>UPDATE tb_user</code>）</td><td>改成 AFTER 里写别的表；要改本表就用 <code>BEFORE</code> + <code>SET NEW.col</code></td></tr>
+        <tr><td>日志里的 id 全是 0</td><td>用了 BEFORE INSERT，此时自增列还没分配</td><td>换 <code>AFTER INSERT</code></td></tr>
+        <tr><td>批量更新时表被日志撑爆</td><td>行级触发：改 10 万行 → 写 10 万条日志</td><td>批量操作前 <code>DROP TRIGGER</code>，完事再建回来（或改用 binlog 解析审计）</td></tr>
+        <tr><td>一条脏数据把整个业务拦住</td><td>触发器里用 <code>SIGNAL SQLSTATE</code> 校验，报错会<b>让整条语句失败</b>（InnoDB 下事务一起回滚）</td><td>校验放应用层或 <code>CHECK</code> 约束；触发器只做「记账」这类不影响主流程的事</td></tr>
+        <tr><td>删了主表数据，日志里一条记录都没有</td><td>外键 <code>ON DELETE CASCADE</code> 引起的删除<b>不触发</b>触发器</td><td>要审计就手工删，或从 binlog 里取</td></tr>
+        <tr><td>主从数据不一致 / 从库日志重复</td><td>触发器里用了 <code>UUID()</code>、<code>NOW()</code>、<code>RAND()</code> 这类不确定函数</td><td>ROW 格式下从库只重放行变更、不重跑触发器；语句格式下会重跑，两种格式结果不同</td></tr>
+      </tbody>
+    </table>
+
+    <div class="note plain"><b>触发器还能干、但不能干的事</b>
+    <p>能干：读别的表、写别的表、<code>CALL</code> 存储过程（不返回结果集的那种）、用 <code>IF</code> / <code>CASE</code> / 变量。<br>不能干：<code>START TRANSACTION</code> / <code>COMMIT</code> / <code>ROLLBACK</code>（触发器跟着外层事务走）、返回结果集、动态 SQL、用 <code>RETURN</code> 返回值（想提前结束用 <code>LEAVE</code>）。</p>
+    </div>
+
+    <h2 id="when">6. 该不该用</h2>
+    <table class="t-auto">
+      <thead><tr><th style="width:24%">放哪</th><th style="width:38%">好处</th><th>问题</th></tr></thead>
+      <tbody>
+        <tr><td><b>触发器</b></td><td>所有入口都绕不过去，DBA 手工改也会记账</td><td>看不见（改数据时没人知道还有代码在跑）、难调试、批量操作代价高、迁移换库要重写</td></tr>
+        <tr><td><b>应用层代码</b></td><td>能测、能看日志、能灰度、能改</td><td>绕过应用的写入（导数、修数据）就漏了</td></tr>
+        <tr><td><b>存储过程</b></td><td>显式调用，逻辑集中在库里</td><td>得有人记得调它，漏调就是数据不对</td></tr>
+      </tbody>
+    </table>
+
+    <p>所以判断标准只有一句：<b>这件事是不是「不管谁改都必须发生」</b>。是——审计日志、变更留痕、强制补一个冗余字段——触发器合适；不是——业务规则、状态流转、发消息——放应用层。课程把它归到「保证数据完整性、日志记录、数据校验」，说的正是这一类。</p>
+
+    <div class="note plain"><b>四个对象的横向对照，单独一页</b>
+    <p>这一章最后那张「总结」PPT 信息太密，拆出来放到 <a href="04-04-四个对象总结.html">4.4 四个对象总结</a> 了：视图 / 过程 / 函数 / 触发器各是什么、存在哪、谁让它跑，以及一张「我有这个需求该选谁」的判断表。</p>
+    </div>
+
+    <div class="note tip"><b>顺序建议</b>
+    <p>真要在生产上用触发器，先写成「<b>只增不改</b>」的形态：只往日志表里 <code>INSERT</code>，绝不改主表、绝不 <code>SIGNAL</code> 拦业务。这样即使触发器写错，最坏结果也只是日志多几条，而不是业务写不进去。</p>
+    </div>
+
+    <section class="quiz" id="quiz">
+      <p class="quiz-head">自测三问<span>先自己答，再展开对照</span></p>
+      <details><summary><span class="qno">Q1</span><span class="ask">想记录「新插入用户的真实 id」，触发器该用 BEFORE 还是 AFTER？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p><b>AFTER。</b>BEFORE INSERT 阶段行还没写进去，自增列 <code>NEW.id</code> 是 <code>0</code>；<code>AFTER INSERT</code> 时 id 已经分配，<code>NEW.id</code> 才是真实值。<br>顺带一提：<code>BEFORE</code> 里可以 <code>SET NEW.col</code> 改值，<code>AFTER</code> 里改它不生效——两件事别记混。</p></div></details>
+      <details><summary><span class="qno">Q2</span><span class="ask">给 <code>tb_user</code> 挂了 <code>AFTER UPDATE</code> 触发器，又在触发器里 <code>UPDATE tb_user SET …</code>，会怎样？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p>报 <code>1442 Can't update table 'tb_user' in stored function/trigger because it is already used by statement which invoked…</code>。<br>MySQL 不允许触发器改动「正在触发它的那张表」，否则就是递归。<b>要改本表的值，只能在 <code>BEFORE</code> 里 <code>SET NEW.col = ...</code></b>，那不是再发一条 UPDATE，而是改写「即将写进去的值」。</p></div></details>
+      <details><summary><span class="qno">Q3</span><span class="ask">一条 <code>UPDATE ... WHERE age &lt; 30</code> 命中 200 行，<code>AFTER UPDATE</code> 触发器跑几次？中间某行报错会怎样？</span><span class="caret" aria-hidden="true"></span></summary>
+      <div class="ans"><p><b>跑 200 次</b>（行级触发器，一行一次）。<br>某一行里触发器报错 → <b>整条 UPDATE 失败</b>，InnoDB 下已经改的 199 行一起回滚。所以触发器里的逻辑必须「要么不会错，要么错了也不影响主流程」——这也是别拿它做业务校验的原因。</p></div></details>
+    </section>
+
+    <h2 id="sources">资料</h2>
+    <p class="refs">官方文档：<a href="https://dev.mysql.com/doc/refman/8.0/en/create-trigger.html">CREATE TRIGGER</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/trigger-syntax.html">Trigger Syntax and Examples</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/stored-program-restrictions.html">Restrictions on Stored Programs</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/replication-features-triggers.html">Replication and Triggers</a> · <a href="https://dev.mysql.com/doc/refman/8.0/en/stored-programs-logging.html">Stored Program Binary Logging</a></p>
+    <p class="source">核对日期 2026-11-28。内容按课程「触发器」章编排（概念 → OLD/NEW 与类型 → 语法 → 三个案例），课件里 <code>delete</code> 触发器误用 <code>NEW</code>、列名 <code>phtone</code> 等笔误已在本页改正并标注；<code>1442</code>、多个触发器的顺序、外键动作不触发、ROW 格式下从库不重跑触发器这些补充来自 MySQL 8.0 官方文档。<b>命令没有在真实实例上执行过</b>，第一次跑以每段的验收输出为准。</p>
+
+    <div class="footer"><a href="../index.html">← 总目录</a> · 4.3 触发器 · 上一篇：<a href="04-02-存储过程.html">4.2 存储过程</a> · 下一篇：<a href="04-04-四个对象总结.html">4.4 四个对象总结</a></div>
+  </main>
+</div>
+</body>
+</html>
