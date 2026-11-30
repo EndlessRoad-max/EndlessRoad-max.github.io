@@ -2,174 +2,70 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="用物资批量导入案例理解规格驱动开发：交互演示、Spec Kit 完整流程图、规格到测试的追踪，以及开发人员每天的工作方法。">
-  <meta name="theme-color" content="#f5f8fd">
-  <title>SDD 图解笔记：从需求到验证，与 Spec Kit 一起实践</title>
-  <link rel="stylesheet" href="assets/notes.css">
-  <script src="assets/notes.js" defer></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SDD 开发速记：一张流程图、三份核心文件、一个导入案例，以及 Spec Kit 最容易忘的几个区别。">
+  <meta name="theme-color" content="#f6f8fc">
+  <title>SDD 开发速记</title>
+  <link rel="stylesheet" href="assets/review.css">
 </head>
 <body>
-<a class="skip-link" href="#content">跳到正文</a>
-<div class="reading-progress" aria-hidden="true"><span id="reading-progress"></span></div>
-<div class="notebook">
-  <aside class="sidebar" aria-label="笔记目录" data-pagefind-ignore>
-    <a class="book-title" href="#top"><span class="book-symbol" aria-hidden="true">S</span><span>SDD 开发笔记<small>把规则变成可验证的行为</small></span></a>
-    <nav class="toc">
-      <a href="#idea">先理解一件事</a>
-      <a href="#rules">试一试业务规则</a>
-      <a href="#artifacts">三份文件如何接力</a>
-      <a href="#speckit">沿着 Spec Kit 走一遍</a>
-      <a href="#automation">逐步调用与自动运行</a>
-      <a href="#verification">从规格找到测试</a>
-      <a href="#changes">需求变化以后</a>
-      <a href="#delivery">接上正式交付文档</a>
-      <a href="#practice">开始你的第一次实践</a>
-    </nav>
-    <div class="sidebar-actions"><button type="button" id="theme-toggle" aria-label="切换深浅色" aria-pressed="false">切换深色</button><button type="button" id="print-note">打印 / PDF</button></div>
-    <p class="sidebar-note">适合 Java / Web 开发入门<br>示例为教学假设，非项目验收记录</p>
-  </aside>
-  <main id="content">
-    <header id="top" class="hero">
-      <p class="lead-label">软件开发 · 图解学习笔记</p>
-      <h1>先把规则说清楚，<br>再让代码兑现它。</h1>
-      <p class="hero-summary"><strong>SDD = Spec-Driven Development，规格驱动开发。</strong>把功能行为与验收条件写清楚，用它指导设计、编码和测试；之后持续核对规则与实现是否一致。</p>
-      <div class="hero-meta"><span>更新于 2026-11-30</span><span>案例：物资 Excel 批量导入</span><a href="#speckit">含 Spec Kit 原始交互流程图</a></div>
-      <figure class="hero-figure"><div class="figure-scroll" tabindex="0" role="region" aria-label="SDD 总览图，小屏可横向滚动"><a href="assets/sdd-overview.svg" target="_blank" rel="noopener" aria-label="打开 SDD 总览大图"><img src="assets/sdd-overview.svg" width="1080" height="420" alt="从一句模糊的导入需求，经过明确业务规则、实现接口与事务，到执行测试并核对数据库结果。"></a></div><figcaption>把“做一个导入功能”，逐步变成团队能共同检查的事实。图中内容为教学示例。<span class="mobile-hint">小屏可横向查看，点击图片可打开大图。</span></figcaption></figure>
-    </header>
+<main>
+  <header>
+    <h1>SDD 开发速记</h1>
+    <p class="definition"><strong>先明确规则和验收条件，再设计、编码和测试。</strong><br>SDD：Spec-Driven Development，规格驱动开发。</p>
+  </header>
 
-    <section id="idea" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>“规格”到底要写什么？</h2></div>
-      <p class="section-intro">先想象你刚收到这项任务：“增加 Excel 批量导入物资。”真正决定代码怎么写的，是还没有说出来的规则。</p>
-      <div class="question-board">
-        <blockquote>增加物资批量导入功能。</blockquote>
-        <div class="question-branches"><span>谁有权限？</span><span>哪些字段必填？</span><span>重复编码怎么办？</span><span>出错时整批回滚吗？</span></div>
-      </div>
-      <div class="definition"><strong>规格 = 明确的行为 + 边界条件 + 验收依据。</strong><p>它可以先是一页短文。写到开发人员能据此做决定、测试人员能据此设计场景，就有了实际价值。它还会随着需求不断完善。<a class="cite" href="#source-method">[1]</a></p></div>
-      <div class="rules-sheet"><div class="sheet-heading"><span>假设业务负责人已确认</span><code>spec.md</code></div><ul>
-        <li><b>FR-01</b><span>只有管理员可以导入物资。</span></li>
-        <li><b>FR-02</b><span>编码、名称、数量必填，数量必须大于零。</span></li>
-        <li><b>FR-03</b><span>文件内或数据库中存在重复编码时，整批拒绝。</span></li>
-        <li><b>FR-04</b><span>任意一行校验失败，整批不写入数据库。</span></li>
-        <li><b>FR-05</b><span>失败时返回错误行号和具体原因。</span></li>
-      </ul><p>本次只新增物资；文件格式、大小与行数上限仍需确认。不要让 AI 把未知限制写成业务承诺。</p></div>
-      <p class="margin-note">FR 是功能要求的编号。它的作用是把一条规则，与对应的实现和测试连接起来。下文持续使用同一组编号。</p>
-    </section>
+  <section aria-labelledby="flow-title">
+    <h2 id="flow-title">开发时，按这条线走</h2>
+    <ol class="flow" aria-label="SDD 开发的五个步骤">
+      <li><b>定规则</b><span>做什么，怎样算对</span><code>specify / clarify</code></li>
+      <li><b>做方案</b><span>接口、数据、事务</span><code>plan</code></li>
+      <li><b>拆任务</b><span>分步实现，列出测试</span><code>tasks</code></li>
+      <li><b>写代码</b><span>实现、审查、跑测试</span><code>implement</code></li>
+      <li><b>查遗漏</b><span>对照规格检查完成度</span><code>converge</code></li>
+    </ol>
+    <p class="loop"><strong>发现遗漏：</strong>补进任务，再执行 <code>implement</code>。</p>
+  </section>
 
-    <section id="rules" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>改一条规则，看看实现会怎样变</h2></div>
-      <p class="section-intro">第 2 行数量为零，其余两行有效。选择不同的失败策略，数据库的预期结果也会变化。</p>
-      <div class="simulator">
-        <div class="simulation-label"><span class="demo-chip">教学模拟</span><span>只展示规则推导，不访问数据库或后端</span></div>
-        <fieldset class="segmented"><legend>假设团队确认的导入策略</legend><label><input type="radio" name="import-policy" value="atomic" checked><span>任意错误，整批失败</span></label><label><input type="radio" name="import-policy" value="partial"><span>有效行入库，错误行跳过</span></label></fieldset>
-        <div class="simulation-layout"><div class="input-file"><div class="file-title"><span>物资清单.xlsx</span><small>输入材料</small></div><table><caption class="visually-hidden">用于演示的三行物资</caption><thead><tr><th>行号</th><th>物资</th><th>数量</th></tr></thead><tbody><tr><td>1</td><td>医用口罩</td><td>100</td></tr><tr class="invalid-row"><td>2</td><td>防护服</td><td>0 <span>不合法</span></td></tr><tr><td>3</td><td>消毒液</td><td>20</td></tr></tbody></table></div><div class="simulation-result" aria-live="polite"><span class="result-label">按当前规则推导</span><div class="result-count"><strong id="result-count">0</strong><span>条记录写入</span></div><p id="result-message">第 2 行校验失败，三行都不写入。</p><div id="result-records" class="record-chips"><span class="rejected">行 1 未写入</span><span class="rejected">行 2 未写入</span><span class="rejected">行 3 未写入</span></div></div></div>
-        <div class="policy-impact"><div><b>规格怎么写</b><p id="policy-spec">FR-04：任意一行校验失败，整批不写入数据库。</p></div><div><b>设计要考虑什么</b><p id="policy-plan">先完成全部校验，再在事务中批量写入。写入失败也要保证回滚。</p></div><div><b>测试期待什么</b><p id="policy-test">包含错误行的这份文件，导入后新增数量应为 0。</p></div></div>
-      </div>
-      <p class="takeaway">这就是先确认规格的理由：一个业务选择，会同时影响事务方案、返回信息和测试预期。</p>
-    </section>
+  <section aria-labelledby="files-title">
+    <h2 id="files-title">只记住三份文件</h2>
+    <p>例如：做一个物资导入功能，约定“有错误行就整批拒绝”。</p>
+    <table>
+      <thead><tr><th>文件</th><th>写什么</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><code>spec.md</code></th><td><strong>应该怎样表现。</strong>有错误行，整批不入库。</td></tr>
+        <tr><th scope="row"><code>plan.md</code></th><td><strong>准备怎样实现。</strong>先校验，再用事务批量写入。</td></tr>
+        <tr><th scope="row"><code>tasks.md</code></th><td><strong>具体做哪些事。</strong>解析、校验、入库、错误返回和测试。</td></tr>
+      </tbody>
+    </table>
+    <p class="example"><strong>验收示例：</strong>3 行数据中，1 行数量为零。<br>预期：数据库新增 <b>0</b> 条，并返回错误行号。</p>
+  </section>
 
-    <section id="artifacts" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>开发过程里，三份文件如何接力？</h2></div>
-      <figure class="diagram-figure"><div class="figure-scroll" tabindex="0" role="region" aria-label="三份文件接力图，小屏可横向滚动"><a href="assets/artifact-handoff.svg" target="_blank" rel="noopener" aria-label="打开三份文件接力大图"><img src="assets/artifact-handoff.svg" width="1080" height="380" loading="lazy" alt="spec.md 写行为规则，plan.md 写技术方案，tasks.md 拆分执行任务；实际代码和测试结果用于核对这些材料。"></a></div><figcaption>以“整批失败”这条规则为例。文件名来自 Spec Kit 约定，内容应贴合你的实际项目。<span class="mobile-hint">小屏可横向查看，点击图片可打开大图。</span></figcaption></figure>
-      <div class="artifact-details"><details open><summary><code>spec.md</code><span>软件应该怎样表现？</span></summary><p>写目标、角色、业务规则、异常处理和验收场景。例如：“含有错误行时，数据库不增加任何记录。”先回答做什么与为什么。<a class="cite" href="#source-spec">[2]</a></p></details><details><summary><code>plan.md</code><span>我们准备怎样实现？</span></summary><p>写接口、数据结构、校验、事务和技术取舍。例如：“校验通过后，由服务层事务执行批量新增。”先读现有代码，避免另起一套架构。设计材料还可包含数据模型和接口约定。<a class="cite" href="#source-plan">[3]</a></p></details><details><summary><code>tasks.md</code><span>具体还有哪些工作？</span></summary><p>把解析、字段校验、权限、事务写入和测试拆成可执行任务，并写清顺序。需要自动化测试时，要在规格或任务输入中明确提出；不要假设所有测试都会自动出现。<a class="cite" href="#source-tasks">[4]</a></p></details></div>
-    </section>
+  <section aria-labelledby="kit-title">
+    <h2 id="kit-title">Spec Kit 这几个名字别混</h2>
+    <dl class="terms">
+      <div><dt><code>checklist</code></dt><dd>查需求是否清楚、完整。</dd></div>
+      <div><dt><code>analyze</code></dt><dd>查规格、方案、任务是否矛盾。</dd></div>
+      <div><dt><code>converge</code></dt><dd>查实现缺了什么，追加任务；不直接修代码。</dd></div>
+    </dl>
+    <div class="automatic"><strong>默认自动工作流只有：</strong><p><code>specify</code> → 审核 → <code>plan</code> → 审核 → <code>tasks</code> → <code>implement</code></p><p>上面三个检查阶段，以及 <code>clarify</code>，需要另行调用或编排。</p></div>
+  </section>
 
-    <section id="speckit" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>沿着 Spec Kit 的完整流程走一遍</h2></div>
-      <p class="section-intro">先用 <code>specify init</code> 初始化项目，并建立项目原则 <code>constitution</code>；随后按功能推进。点击下面的阶段，查看输入、产物和开发人员要做的判断。<a class="cite" href="#source-quickstart">[5]</a></p>
-      <div class="stage-explorer">
-        <div class="stage-tabs" role="tablist" aria-label="Spec Kit 功能开发阶段">
-          <button role="tab" id="tab-specify" aria-controls="stage-panel" aria-selected="true" data-stage="specify">1 <span>明确需求</span><code>specify</code></button>
-          <button role="tab" id="tab-clarify" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="clarify">2 <span>澄清规则</span><code>clarify</code></button>
-          <button role="tab" id="tab-plan" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="plan">3 <span>形成方案</span><code>plan</code></button>
-          <button role="tab" id="tab-checklist" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="checklist">4 <span>检查要求</span><code>checklist</code></button>
-          <button role="tab" id="tab-tasks" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="tasks">5 <span>拆分任务</span><code>tasks</code></button>
-          <button role="tab" id="tab-analyze" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="analyze">6 <span>核对一致性</span><code>analyze</code></button>
-          <button role="tab" id="tab-implement" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="implement">7 <span>实施与验证</span><code>implement</code></button>
-          <button role="tab" id="tab-converge" aria-controls="stage-panel" aria-selected="false" tabindex="-1" data-stage="converge">8 <span>检查遗漏</span><code>converge</code></button>
-        </div>
-        <div id="stage-panel" role="tabpanel" aria-labelledby="tab-specify" tabindex="0"><div class="stage-title"><code id="stage-name">specify</code><h3 id="stage-heading">把需求整理成明确的功能规格</h3></div><div class="stage-io"><div><span>输入</span><p id="stage-input">功能描述、已有业务材料和范围约束。</p></div><div><span>输出</span><p id="stage-output">spec.md：用户场景、功能要求与验收条件。</p></div></div><p class="human-duty"><b>开发人员要做的事</b><span id="stage-human">确认描述是否符合业务意图，检查 AI 是否把假设写成事实。</span></p><p id="stage-example" class="stage-example">导入案例：明确只新增物资，并列出权限、必填字段和失败行为。</p></div>
-      </div>
-      <noscript><p>完整顺序：specify → clarify → plan → checklist → tasks → analyze → implement → converge。请查看下方静态流程图。</p></noscript>
-      <figure class="provided-diagram"><a href="spec-kit-workflow.html?from=index.html" target="_blank" rel="noopener"><img src="spec-kit-workflow.svg" width="1500" height="1000" loading="lazy" alt="Spec Kit 完整开发流程：项目准备，需求与设计，任务与实现，检查与评审；发现缺项后继续 implement。"></a><figcaption>结合所提供的源码流程图整理。图内可查看阶段说明、跳转源码，并切换到自动运行方式。</figcaption></figure>
-      <div class="figure-actions"><a class="button" href="spec-kit-workflow.html?from=index.html" target="_blank" rel="noopener">在新窗口探索完整流程图</a><button type="button" id="load-flow" class="button secondary" aria-expanded="false" aria-controls="flow-embed">在笔记中打开交互图</button><a class="text-link" href="spec-kit-workflow.svg" download>保存流程图 SVG</a></div>
-      <div id="flow-embed" class="flow-embed" hidden></div>
-      <div class="note-box"><strong>converge 的职责是找出遗漏。</strong><p>它把尚未完成的工作追加到 <code>tasks.md</code>，再由 <code>implement</code> 实现。它不会直接修复应用代码；“Converged”也不能替代实际测试与团队评审。<a class="cite" href="#source-converge">[6]</a></p></div>
-    </section>
+  <section aria-labelledby="remember-title">
+    <h2 id="remember-title">最后记住这三件事</h2>
+    <ul class="reminders">
+      <li><strong>人定业务规则，AI 协助实现。</strong>关键取舍要确认。</li>
+      <li><strong>需求变了，同步改规格、方案、代码和测试。</strong></li>
+      <li><strong>生成代码、清单打勾，都不等于测试通过。</strong>要看实际结果。</li>
+    </ul>
+  </section>
 
-    <section id="automation" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>逐步调用，和自动运行，差在哪里？</h2></div>
-      <p class="section-intro">两种方式都需要 AI 编码工具。区别在于由谁推动下一步，以及所选择的流程究竟包含哪些阶段。</p>
-      <div class="mode-comparison"><article><h3>逐步调用 Skill</h3><p>开发人员在编码工具中逐个调用，检查结果后继续。完整流程可以加入澄清、需求清单、一致性分析和完整性检查。</p><div class="manual-flow"><span>人选择下一步</span><b>Skill + AI 执行</b><span>人核对产物</span></div><p class="subtle">适合第一次学习流程，或需要频繁讨论业务规则的功能。</p></article><article><h3>内置自动工作流</h3><p>CLI 读取工作流定义，调用各阶段，并在审核节点等待明确结果。本页核查的默认链如下。<a class="cite" href="#source-workflow">[7]</a></p><ol class="auto-flow"><li>specify</li><li class="gate">审核规格</li><li>plan</li><li class="gate">审核方案</li><li>tasks</li><li>implement</li></ol><p class="subtle">clarify、checklist、analyze、converge 不在这条默认链内。若要自动执行，需要另外编排。</p></article></div>
-      <a class="text-link" href="spec-kit-automatic.html?from=index.html" target="_blank" rel="noopener">查看自动工作流的源码图解</a>
-      <div class="responsibility-strip"><div><span class="role-icon" aria-hidden="true">人</span><h3>作出判断</h3><p>确认业务取舍、审核方案、决定是否交付。</p></div><div><span class="role-icon" aria-hidden="true">AI</span><h3>理解与执行</h3><p>按 Skill 读取材料、编写产物、修改代码。</p></div><div><span class="role-icon" aria-hidden="true">脚本</span><h3>处理固定操作</h3><p>定位目录、取得模板、检查前置文件。</p></div></div>
-      <p>例如 <code>setup-plan.ps1</code> 准备方案文件，<code>check-prerequisites.ps1</code> 检查材料。业务正文仍需 AI 编写和人工审核。脚本提供 Bash、PowerShell 与 Python 版本。<a class="cite" href="#source-scripts">[8]</a></p>
-      <details class="command-note"><summary>命令在哪儿运行？</summary><p><code>specify init</code> 和 <code>specify workflow run</code> 是终端命令。各开发 Skill 通常在 AI 编码工具的聊天界面调用；命令写法随集成而变化。先查当前集成说明，再复制命令。<a href="https://github.github.io/spec-kit/integrations/cli.html#command-invocation" target="_blank" rel="noopener">官方调用说明</a></p></details>
-    </section>
-
-    <section id="verification" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>怎样知道“做完”真的有依据？</h2></div>
-      <p class="section-intro">把一条规格，与实现位置、测试场景和证据串起来。点击规则，看这一条追踪链怎样建立。</p>
-      <div class="trace-controls" role="group" aria-label="选择追踪的规则"><button type="button" data-trace="permission" aria-pressed="false">FR-01 权限</button><button type="button" data-trace="atomic" aria-pressed="true">FR-04 整批失败</button><button type="button" data-trace="error" aria-pressed="false">FR-05 错误定位</button></div>
-      <div class="trace-chain" aria-live="polite"><div><span>规格</span><strong id="trace-rule">任意一行失败，整批不写入</strong></div><div><span>实现关注点</span><strong id="trace-code">校验流程与写入事务</strong></div><div><span>验收场景</span><strong id="trace-case">3 行中有 1 行数量为零</strong></div><div><span>应取得的证据</span><strong id="trace-proof">数据库新增为 0，返回错误原因</strong></div></div>
-      <div class="test-cards"><article><span class="test-icon" aria-hidden="true">✓</span><h3>正常场景</h3><p>3 行都有效且编码不重复。预期新增 3 条，字段与输入一致。</p></article><article><span class="test-icon caution" aria-hidden="true">!</span><h3>异常场景</h3><p>字段缺失、重复编码、数量为零。核对拒绝行为和错误信息。</p></article><article><span class="test-icon" aria-hidden="true">↶</span><h3>写入失败</h3><p>在测试环境模拟写入中途失败，核对事务回滚，没有部分落库。</p></article></div>
-      <p class="note-box">“校验失败不入库”只覆盖校验阶段。要证明事务正确，还需要验证实际写入失败时的行为。上面的场景都是待执行示例，不是已通过的测试。</p>
-      <div class="evidence-ladder"><div><b>规格已审核</b><span>说明要求经过检查</span></div><div><b>代码已生成</b><span>说明产生了实现</span></div><div><b>测试已执行</b><span>结合实际结果判断通过或失败</span></div><div><b>交付已确认</b><span>需要团队按约定确认</span></div></div>
-    </section>
-
-    <section id="changes" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>需求变了，先判断是哪一种变化</h2></div>
-      <figure class="diagram-figure"><div class="figure-scroll" tabindex="0" role="region" aria-label="需求变化处理图，小屏可横向滚动"><a href="assets/change-routing.svg" target="_blank" rel="noopener" aria-label="打开需求变化处理大图"><img src="assets/change-routing.svg" width="1080" height="440" loading="lazy" alt="业务规则改变时先确认新规则，再同步规格、方案、代码和测试；实现违反现有规则时修复代码并增加回归测试；规则不清楚时先澄清。"></a></div><figcaption>选择正确的修改起点，比直接重跑一遍生成更重要。<span class="mobile-hint">小屏可横向查看，点击图片可打开大图。</span></figcaption></figure>
-      <div class="before-after"><div><span>原规则</span><p>遇到错误行，整批不写入。</p></div><div><span>经确认的新规则</span><p>有效行入库，错误行返回失败清单。</p></div></div>
-      <p>改成部分成功时，还要确认重复编码、重试、成功数量和失败清单的含义。确认后再同步规格、事务方案、实现与测试。</p>
-      <p>如果规格仍要求整批失败，而程序只写入了一部分，这属于实现缺陷：保留正确的业务规则，修复代码，并增加能复现问题的回归测试。</p>
-    </section>
-
-    <section id="delivery" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>这些过程材料，怎样成为正式文档？</h2></div>
-      <p class="section-intro">正式交付有自己的模板与审核要求。日常材料积累得越清楚，整理文档时越容易找到依据。</p>
-      <div class="document-mapping"><div><span>已确认规格 + 需求变更记录</span><b>需求规格说明书</b></div><div><span>技术方案 + 接口约定 + 实际代码</span><b>设计说明书</b></div><div><span>已实现页面 + 真实截图 + 操作验证</span><b>用户手册</b></div><div><span>测试环境 + 执行结果 + 已知问题</span><b>测试报告与交付清单</b></div></div>
-      <div class="note-box"><strong>一种可落地的团队约定：Word 为正式编辑源，共享盘为统一入口。</strong><p>开发规格记录所依据的 Word 版本和条目。新业务规则先提交变更确认，再回写正式文档。两边出现冲突时核对来源，不用旧 Markdown 覆盖团队最新修订。</p></div>
-      <p>台账分别记录文档版本和软件版本，再关联输入材料、审核人及日期。这是团队流程建议，不是 Spec Kit 自动提供的 Word 发布功能。</p>
-    </section>
-
-    <section id="practice" class="chapter">
-      <div class="section-heading"><span class="section-mark" aria-hidden="true"></span><h2>从明天的一项小需求开始</h2></div>
-      <p class="section-intro">先写半页规格，确认后再编码。新业务、权限和事务规则值得完整梳理；文字调整等小改动，可以只保留必要说明与验证。</p>
-      <div class="practice-sheet"><div class="check-heading"><h3>开发前后，核对这六件事</h3><span id="check-progress" aria-live="polite">0 / 6</span></div><div class="checklist">
-        <label><input type="checkbox" data-check="scope"><span>能说清目标、范围、使用者和权限。</span></label>
-        <label><input type="checkbox" data-check="rules"><span>关键规则已确认，待定项明确留存。</span></label>
-        <label><input type="checkbox" data-check="cases"><span>每条关键规则都有输入和预期结果。</span></label>
-        <label><input type="checkbox" data-check="review"><span>已审核方案与代码差异。</span></label>
-        <label><input type="checkbox" data-check="tests"><span>已记录实际测试结果和未验证事项。</span></label>
-        <label><input type="checkbox" data-check="sync"><span>规格、实现、测试和交付版本已对应。</span></label>
-      </div><p class="subtle">勾选只用于个人复习，保存在当前浏览器，不构成项目审核记录。</p><button type="button" id="reset-checks" class="text-button">重置清单</button></div>
-      <div class="prompt-box"><div class="prompt-heading"><h3>给 AI 的第一次练习提示词</h3><button type="button" id="copy-prompt">复制提示词</button></div><pre id="practice-prompt">我要为【一个具体功能】整理开发规格。
-请根据需求和现有项目材料，梳理目标、范围、角色权限、
-正常流程、异常处理，以及可执行的验收场景。
-
-区分已确认规则、可核实事实、建议和待确认问题。
-关键业务规则不要自行决定。
-先给我一份可审核的规格，确认后再讨论技术方案。
-技术方案需明确需要执行的测试与验收证据。</pre><p id="copy-status" role="status"></p></div>
-    </section>
-
-    <footer class="sources" id="sources">
-      <h2>依据与阅读边界</h2><p>本笔记结合所提供的 Spec Kit 流程图与官方源码整理。流程依据固定在提交 <a href="https://github.com/github/spec-kit/tree/f2010547121b3351e4923fe467205079e4593a32" target="_blank" rel="noopener"><code>f201054</code></a>；默认工作流为 1.0.2。具体调用以实际安装版本为准。</p>
-      <ol>
-        <li id="source-method"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/spec-driven.md" target="_blank" rel="noopener">规格驱动开发方法说明</a>：方法理念；本文未采用其中的效率数字作为实测结论。</li>
-        <li id="source-spec"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/templates/spec-template.md" target="_blank" rel="noopener">功能规格模板</a>：场景、要求与成功标准。</li>
-        <li id="source-plan"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/templates/plan-template.md" target="_blank" rel="noopener">技术方案模板</a>：技术上下文与设计产物。</li>
-        <li id="source-tasks"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/templates/commands/tasks.md" target="_blank" rel="noopener">任务生成指令</a>：任务组织与测试要求。</li>
-        <li id="source-quickstart"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/docs/quickstart.md" target="_blank" rel="noopener">官方完整开发流程</a>：项目准备、逐步调用与检查。</li>
-        <li id="source-converge"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/templates/commands/converge.md" target="_blank" rel="noopener">converge 指令</a>：追加剩余任务，不修改应用代码。</li>
-        <li id="source-workflow"><a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/workflows/speckit/workflow.yml" target="_blank" rel="noopener">内置工作流定义</a>：四个执行阶段与两个审核节点。</li>
-        <li id="source-scripts"><a href="https://github.com/github/spec-kit/tree/f2010547121b3351e4923fe467205079e4593a32/scripts" target="_blank" rel="noopener">配套脚本</a>：目录、模板和前置检查。</li>
-      </ol>
-      <p>物资导入、测试场景及台账约定均为教学示例或实践建议。页面模拟没有执行真实后端测试，也不表示任何业务功能已经验收。</p>
-      <a class="text-link" href="#top">回到笔记开头</a>
-    </footer>
-  </main>
-</div>
+  <footer>
+    <a href="spec-kit-workflow.html?from=index.html" target="_blank" rel="noopener">完整流程图</a>
+    <a href="spec-kit-automatic.html?from=index.html" target="_blank" rel="noopener">自动工作流图</a>
+    <a href="https://github.com/github/spec-kit/blob/f2010547121b3351e4923fe467205079e4593a32/docs/quickstart.md" target="_blank" rel="noopener">官方说明</a>
+    <p>导入规则为学习示例。流程依据 Spec Kit <a href="https://github.com/github/spec-kit/tree/f2010547121b3351e4923fe467205079e4593a32" target="_blank" rel="noopener">f201054</a>。</p>
+  </footer>
+</main>
 </body>
 </html>

@@ -1,11 +1,6 @@
 [
-  "assets/artifact-handoff.svg",
-  "assets/change-routing.svg",
-  "assets/notes.css",
-  "assets/notes.js",
-  "assets/sdd-overview.svg",
+  "assets/review.css",
   "index.html",
   "spec-kit-automatic.html",
-  "spec-kit-workflow.html",
-  "spec-kit-workflow.svg"
+  "spec-kit-workflow.html"
 ]
